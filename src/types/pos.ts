@@ -1,0 +1,186 @@
+export type ProductUnit = 'UN' | 'PC' | 'KG' | 'L' | 'CX' | 'PAR';
+
+export interface Product {
+  id: string;
+  sku: string;
+  name: string;
+  category: string;
+  variant: string;
+  unit: ProductUnit;
+  price: number;
+  cost: number;
+  stock: number;
+  minStock: number;
+  active: boolean;
+  updatedAt: string;
+}
+
+export interface CartItem {
+  productId: string;
+  sku: string;
+  name: string;
+  variant: string;
+  unit: ProductUnit;
+  unitPrice: number;
+  quantity: number;
+  discount: number;
+}
+
+export type PaymentMethod = 'dinheiro' | 'pix' | 'debito' | 'credito' | 'conta' | 'outro';
+
+export interface PaymentEntry {
+  method: PaymentMethod;
+  amount: number;
+}
+
+export type DiscountType = 'valor' | 'percentual';
+
+export interface Sale {
+  id: string;
+  receiptNumber: number;
+  createdAt: string;
+  items: CartItem[];
+  subtotal: number;
+  discountType: DiscountType;
+  discountValue: number;
+  discountTotal: number;
+  total: number;
+  payments: PaymentEntry[];
+  amountTendered: number;
+  changeGiven: number;
+  customerId?: string;
+  customerName: string;
+  customerDoc: string;
+  notes: string;
+  shiftId: string | null;
+  operatorName: string;
+  status: 'concluida' | 'cancelada';
+  canceledAt?: string;
+}
+
+export interface CustomerAccount {
+  id: string;
+  name: string;
+  phone: string;
+  documentId: string;
+  creditLimit: number;
+  balance: number;
+  notes: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CustomerTransactionType = 'compra' | 'pagamento' | 'ajuste';
+
+export interface CustomerTransaction {
+  id: string;
+  customerId: string;
+  type: CustomerTransactionType;
+  amount: number;
+  paymentMethod?: Exclude<PaymentMethod, 'conta'>;
+  description: string;
+  saleId?: string;
+  receiptNumber?: number;
+  createdAt: string;
+  operatorName: string;
+}
+
+export type CashMovementType = 'suprimento' | 'sangria';
+
+export interface CashMovement {
+  id: string;
+  type: CashMovementType;
+  amount: number;
+  reason: string;
+  createdAt: string;
+  operatorName: string;
+}
+
+export interface CashShift {
+  id: string;
+  openedAt: string;
+  closedAt?: string;
+  operatorName: string;
+  openingBalance: number;
+  movements: CashMovement[];
+  countedCash?: number;
+  expectedCash?: number;
+  difference?: number;
+  status: 'aberto' | 'fechado';
+  notes?: string;
+}
+
+export type StorePreset = 'neutro' | 'roupas' | 'conveniencia' | 'vazio';
+
+export interface StoreSettings {
+  storeName: string;
+  documentId: string;
+  phone: string;
+  address: string;
+  receiptFooter: string;
+  operatorName: string;
+  soundEnabled: boolean;
+  allowNegativeStock: boolean;
+  theme: 'light' | 'dark';
+  nextReceiptNumber: number;
+  presetApplied: StorePreset;
+}
+
+export type ActiveTab =
+  | 'dashboard'
+  | 'pdv'
+  | 'produtos'
+  | 'etiquetas'
+  | 'clientes'
+  | 'caixa'
+  | 'historico'
+  | 'configuracoes';
+
+export interface LabelQueueItem {
+  id: string;
+  productId?: string;
+  sku: string;
+  name: string;
+  variant: string;
+  price: number;
+  quantity: number;
+}
+
+export type UserRole = 'admin' | 'operador';
+
+export interface UserAccount {
+  id: string;
+  name: string;
+  email: string;
+  passwordHash: string;
+  passwordSalt: string;
+  role: UserRole;
+  active: boolean;
+  mustChangePassword: boolean;
+  createdAt: string;
+  updatedAt: string;
+  lastLoginAt?: string;
+}
+
+export interface AuthSession {
+  id: 'current';
+  userId: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  rememberMe: boolean;
+  loggedInAt: string;
+}
+
+export interface BackupPayload {
+  version: number;
+  exportedAt: string;
+  settings: StoreSettings;
+  products: Product[];
+  sales: Sale[];
+  shifts: CashShift[];
+  customers?: CustomerAccount[];
+  customerTransactions?: CustomerTransaction[];
+  users?: UserAccount[];
+}

@@ -1,0 +1,6 @@
+{
+  "name": "PontoBase PDV",
+  "description": "Sistema de Ponto de Venda (PDV) neutro e instalável no computador do cliente para lojas de roupas, conveniências e varejo em geral, com operação offline e controle local de estoque e caixa.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
