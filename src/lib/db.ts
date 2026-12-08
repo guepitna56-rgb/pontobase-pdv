@@ -5,6 +5,7 @@ import {
   CashShift,
   CustomerAccount,
   CustomerTransaction,
+  DiscountCoupon,
   Product,
   Sale,
   StoreSettings,
@@ -22,7 +23,7 @@ import {
 } from './auth';
 
 const DB_NAME = 'pontobase_pdv_db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const LS_PREFIX = 'pontobase_pdv_';
 const SESSION_STORAGE_KEY = 'pontobase_pdv_session_temp';
 
@@ -34,6 +35,7 @@ export const STORES = {
   SHIFTS: 'shifts',
   CUSTOMERS: 'customers',
   CUSTOMER_TRANSACTIONS: 'customer_transactions',
+  COUPONS: 'coupons',
   USERS: 'users',
   SESSIONS: 'sessions',
 } as const;
@@ -47,6 +49,7 @@ const LEGACY_KEYS = {
   SHIFTS: 'shifts',
   CUSTOMERS: 'customers',
   CUSTOMER_TRANSACTIONS: 'customer_transactions',
+  COUPONS: 'coupons',
   INITIALIZED: 'initialized',
 } as const;
 
@@ -113,6 +116,12 @@ function openDatabase(): Promise<IDBDatabase> {
         txStore.createIndex('customerId', 'customerId', { unique: false });
         txStore.createIndex('createdAt', 'createdAt', { unique: false });
         txStore.createIndex('saleId', 'saleId', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains(STORES.COUPONS)) {
+        const couponsStore = db.createObjectStore(STORES.COUPONS, { keyPath: 'id' });
+        couponsStore.createIndex('code', 'code', { unique: true });
+        couponsStore.createIndex('active', 'active', { unique: false });
       }
 
       if (!db.objectStoreNames.contains(STORES.USERS)) {
@@ -292,6 +301,7 @@ export interface LoadedPosState {
   shifts: CashShift[];
   customers: CustomerAccount[];
   customerTransactions: CustomerTransaction[];
+  coupons: DiscountCoupon[];
 }
 
 let seedAdminPromise: Promise<UserAccount[]> | null = null;
@@ -343,7 +353,7 @@ export async function loadPosState(): Promise<LoadedPosState> {
   );
 
   if (settingsRecord) {
-    const [products, sales, shifts, customers, customerTransactions] = await Promise.all([
+    const [products, sales, shifts, customers, customerTransactions, coupons] = await Promise.all([
       idbGetAll<Product>(STORES.PRODUCTS, LEGACY_KEYS.PRODUCTS),
       idbGetAll<Sale>(STORES.SALES, LEGACY_KEYS.SALES),
       idbGetAll<CashShift>(STORES.SHIFTS, LEGACY_KEYS.SHIFTS),
@@ -352,6 +362,7 @@ export async function loadPosState(): Promise<LoadedPosState> {
         STORES.CUSTOMER_TRANSACTIONS,
         LEGACY_KEYS.CUSTOMER_TRANSACTIONS
       ),
+      idbGetAll<DiscountCoupon>(STORES.COUPONS, LEGACY_KEYS.COUPONS),
     ]);
 
     const { id: _id, ...cleanSettings } = settingsRecord;
@@ -362,6 +373,7 @@ export async function loadPosState(): Promise<LoadedPosState> {
       shifts,
       customers,
       customerTransactions,
+      coupons,
     };
   }
 
@@ -391,6 +403,7 @@ export async function loadPosState(): Promise<LoadedPosState> {
       shifts: legacyShifts ?? [],
       customers: legacyCustomers ?? [],
       customerTransactions: legacyCustomerTx ?? [],
+      coupons: [],
     };
 
     await Promise.all([
@@ -400,6 +413,7 @@ export async function loadPosState(): Promise<LoadedPosState> {
       saveShifts(migratedState.shifts),
       saveCustomers(migratedState.customers),
       saveCustomerTransactions(migratedState.customerTransactions),
+      saveCoupons(migratedState.coupons),
     ]);
 
     return migratedState;
@@ -413,6 +427,7 @@ export async function loadPosState(): Promise<LoadedPosState> {
     shifts: [],
     customers: [],
     customerTransactions: [],
+    coupons: [],
   };
 
   await Promise.all([
@@ -422,6 +437,7 @@ export async function loadPosState(): Promise<LoadedPosState> {
     saveShifts(initialState.shifts),
     saveCustomers(initialState.customers),
     saveCustomerTransactions(initialState.customerTransactions),
+    saveCoupons(initialState.coupons),
   ]);
 
   return initialState;
@@ -454,6 +470,10 @@ export async function saveCustomerTransactions(transactions: CustomerTransaction
     transactions,
     LEGACY_KEYS.CUSTOMER_TRANSACTIONS
   );
+}
+
+export async function saveCoupons(coupons: DiscountCoupon[]): Promise<void> {
+  await idbReplaceAll(STORES.COUPONS, coupons, LEGACY_KEYS.COUPONS);
 }
 
 // ============================================================================
@@ -681,7 +701,7 @@ export async function updateUserCredentials(params: {
 
 export function buildBackupPayload(state: LoadedPosState, users?: UserAccount[]): BackupPayload {
   return {
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
     settings: state.settings,
     products: state.products,
@@ -689,6 +709,7 @@ export function buildBackupPayload(state: LoadedPosState, users?: UserAccount[])
     shifts: state.shifts,
     customers: state.customers,
     customerTransactions: state.customerTransactions,
+    coupons: state.coupons,
     ...(users ? { users } : {}),
   };
 }
@@ -716,6 +737,7 @@ export async function restoreBackupPayload(payload: BackupPayload): Promise<Load
     customerTransactions: Array.isArray(payload.customerTransactions)
       ? payload.customerTransactions
       : [],
+    coupons: Array.isArray(payload.coupons) ? payload.coupons : [],
   };
 
   const tasks: Promise<void>[] = [
@@ -725,6 +747,7 @@ export async function restoreBackupPayload(payload: BackupPayload): Promise<Load
     saveShifts(nextState.shifts),
     saveCustomers(nextState.customers),
     saveCustomerTransactions(nextState.customerTransactions),
+    saveCoupons(nextState.coupons),
   ];
 
   if (Array.isArray(payload.users) && payload.users.length > 0) {
@@ -734,4 +757,105 @@ export async function restoreBackupPayload(payload: BackupPayload): Promise<Load
   await Promise.all(tasks);
 
   return nextState;
+}
+
+export interface DatabaseHealthReport {
+  dbName: string;
+  dbVersion: number;
+  indexedDbAvailable: boolean;
+  readWriteOk: boolean;
+  localStorageAvailable: boolean;
+  objectStores: string[];
+  counts: {
+    products: number;
+    sales: number;
+    shifts: number;
+    customers: number;
+    customerTransactions: number;
+    coupons: number;
+    users: number;
+  };
+  checkedAt: string;
+  error?: string;
+}
+
+export async function inspectDatabaseHealth(): Promise<DatabaseHealthReport> {
+  let localStorageAvailable = false;
+  try {
+    const probeKey = `${LS_PREFIX}health_probe`;
+    localStorage.setItem(probeKey, 'ok');
+    localStorageAvailable = localStorage.getItem(probeKey) === 'ok';
+    localStorage.removeItem(probeKey);
+  } catch {
+    localStorageAvailable = false;
+  }
+
+  const checkedAt = new Date().toISOString();
+
+  try {
+    const db = await openDatabase();
+    const objectStores = Array.from(db.objectStoreNames);
+
+    // Real read/write probe on KV store
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORES.KV, 'readwrite');
+      const store = tx.objectStore(STORES.KV);
+      store.put(checkedAt, 'health_probe');
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+
+    const [products, sales, shifts, customers, customerTransactions, coupons, users] =
+      await Promise.all([
+        idbGetAll<Product>(STORES.PRODUCTS, LEGACY_KEYS.PRODUCTS),
+        idbGetAll<Sale>(STORES.SALES, LEGACY_KEYS.SALES),
+        idbGetAll<CashShift>(STORES.SHIFTS, LEGACY_KEYS.SHIFTS),
+        idbGetAll<CustomerAccount>(STORES.CUSTOMERS, LEGACY_KEYS.CUSTOMERS),
+        idbGetAll<CustomerTransaction>(
+          STORES.CUSTOMER_TRANSACTIONS,
+          LEGACY_KEYS.CUSTOMER_TRANSACTIONS
+        ),
+        idbGetAll<DiscountCoupon>(STORES.COUPONS, LEGACY_KEYS.COUPONS),
+        idbGetAll<UserAccount>(STORES.USERS, 'users'),
+      ]);
+
+    return {
+      dbName: DB_NAME,
+      dbVersion: db.version,
+      indexedDbAvailable: true,
+      readWriteOk: true,
+      localStorageAvailable,
+      objectStores,
+      counts: {
+        products: products.length,
+        sales: sales.length,
+        shifts: shifts.length,
+        customers: customers.length,
+        customerTransactions: customerTransactions.length,
+        coupons: coupons.length,
+        users: users.length,
+      },
+      checkedAt,
+    };
+  } catch (err) {
+    return {
+      dbName: DB_NAME,
+      dbVersion: DB_VERSION,
+      indexedDbAvailable: typeof indexedDB !== 'undefined',
+      readWriteOk: false,
+      localStorageAvailable,
+      objectStores: [],
+      counts: {
+        products: 0,
+        sales: 0,
+        shifts: 0,
+        customers: 0,
+        customerTransactions: 0,
+        coupons: 0,
+        users: 0,
+      },
+      checkedAt,
+      error: err instanceof Error ? err.message : 'Erro ao acessar IndexedDB.',
+    };
+  }
 }

@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   ShoppingBag,
+  TicketPercent,
   Trash2,
   Volume2,
   VolumeX,
@@ -20,6 +21,7 @@ import {
   CartItem,
   CashShift,
   CustomerAccount,
+  DiscountCoupon,
   DiscountType,
   PaymentEntry,
   Product,
@@ -27,10 +29,12 @@ import {
   StoreSettings,
 } from '../types/pos';
 import { CheckoutModal } from './CheckoutModal';
+import { isCouponExhausted, isCouponExpired } from './CouponsView';
 
 interface PosTerminalProps {
   products: Product[];
   customers: CustomerAccount[];
+  coupons: DiscountCoupon[];
   settings: StoreSettings;
   activeShift: CashShift | null;
   onOpenShiftRequest: () => void;
@@ -42,6 +46,7 @@ interface PosTerminalProps {
     discountType: DiscountType;
     discountValue: number;
     discountTotal: number;
+    couponCode?: string;
     total: number;
     payments: PaymentEntry[];
     amountTendered: number;
@@ -58,6 +63,7 @@ interface PosTerminalProps {
 export const PosTerminal: React.FC<PosTerminalProps> = ({
   products,
   customers,
+  coupons,
   settings,
   activeShift,
   onOpenShiftRequest,
@@ -72,6 +78,9 @@ export const PosTerminal: React.FC<PosTerminalProps> = ({
   const [cart, setCart] = useState<CartItem[]>([]);
   const [discountType, setDiscountType] = useState<DiscountType>('valor');
   const [discountInput, setDiscountInput] = useState<string>('');
+  const [couponInput, setCouponInput] = useState<string>('');
+  const [appliedCoupon, setAppliedCoupon] = useState<DiscountCoupon | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
   const [showDiscountBox, setShowDiscountBox] = useState(false);
   const [showCheckout, setShowCheckout] = useState(false);
   const [showQuickItemModal, setShowQuickItemModal] = useState(false);
@@ -251,6 +260,9 @@ export const PosTerminal: React.FC<PosTerminalProps> = ({
   const clearCart = () => {
     setCart([]);
     setDiscountInput('');
+    setCouponInput('');
+    setAppliedCoupon(null);
+    setCouponError(null);
     setShowDiscountBox(false);
     searchInputRef.current?.focus();
   };
@@ -260,17 +272,73 @@ export const PosTerminal: React.FC<PosTerminalProps> = ({
     [cart]
   );
 
-  const rawDiscountVal = Math.max(0, parseFloat(discountInput.replace(',', '.')) || 0);
+  const effectiveAppliedCoupon = useMemo(() => {
+    if (!appliedCoupon) return null;
+    const latest = coupons.find((c) => c.id === appliedCoupon.id);
+    if (!latest || !latest.active || isCouponExpired(latest) || isCouponExhausted(latest)) {
+      return null;
+    }
+    if (latest.minOrderValue > 0 && subtotal < latest.minOrderValue) {
+      return null;
+    }
+    return latest;
+  }, [appliedCoupon, coupons, subtotal]);
+
+  const effectiveDiscountType: DiscountType = effectiveAppliedCoupon
+    ? effectiveAppliedCoupon.discountType
+    : discountType;
+
+  const rawDiscountVal = effectiveAppliedCoupon
+    ? effectiveAppliedCoupon.discountValue
+    : Math.max(0, parseFloat(discountInput.replace(',', '.')) || 0);
+
   const discountTotal = useMemo(() => {
     if (subtotal <= 0 || rawDiscountVal <= 0) return 0;
-    if (discountType === 'percentual') {
+    if (effectiveDiscountType === 'percentual') {
       const pct = Math.min(100, rawDiscountVal);
       return Number(((subtotal * pct) / 100).toFixed(2));
     }
     return Math.min(subtotal, Number(rawDiscountVal.toFixed(2)));
-  }, [subtotal, rawDiscountVal, discountType]);
+  }, [subtotal, rawDiscountVal, effectiveDiscountType]);
 
   const total = Math.max(0, Number((subtotal - discountTotal).toFixed(2)));
+
+  const handleApplyCoupon = () => {
+    setCouponError(null);
+    const code = couponInput.trim().toUpperCase();
+    if (!code) {
+      setCouponError('Digite o código do cupom.');
+      return;
+    }
+    const found = coupons.find((c) => c.code.toUpperCase() === code);
+    if (!found) {
+      setCouponError(`Cupom "${code}" não encontrado.`);
+      return;
+    }
+    if (!found.active) {
+      setCouponError(`Cupom "${found.code}" está pausado.`);
+      return;
+    }
+    if (isCouponExpired(found)) {
+      setCouponError(`Cupom "${found.code}" está expirado.`);
+      return;
+    }
+    if (isCouponExhausted(found)) {
+      setCouponError(`Cupom "${found.code}" atingiu o limite de usos.`);
+      return;
+    }
+    if (found.minOrderValue > 0 && subtotal < found.minOrderValue) {
+      setCouponError(
+        `Pedido mínimo para "${found.code}" é ${formatCurrency(found.minOrderValue)}.`
+      );
+      return;
+    }
+    setAppliedCoupon(found);
+    setDiscountInput('');
+    setCouponInput('');
+    playTone('scan', settings.soundEnabled);
+    notify('ok', `Cupom ${found.code} aplicado.`);
+  };
 
   // Global keyboard shortcuts for fast POS operation
   useEffect(() => {
@@ -372,9 +440,10 @@ export const PosTerminal: React.FC<PosTerminalProps> = ({
     const sale = onCompleteSale({
       items: cart,
       subtotal: Number(subtotal.toFixed(2)),
-      discountType,
+      discountType: effectiveDiscountType,
       discountValue: rawDiscountVal,
       discountTotal,
+      couponCode: effectiveAppliedCoupon?.code,
       total,
       ...payload,
     });
@@ -845,43 +914,101 @@ export const PosTerminal: React.FC<PosTerminalProps> = ({
         {/* Summary & Totals */}
         <div className="shrink-0 border-t border-slate-200 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-950/60">
           {showDiscountBox && (
-            <div className="mb-3 rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-900">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5 dark:bg-slate-800">
+            <div className="mb-3 space-y-2.5 rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-900">
+              {effectiveAppliedCoupon ? (
+                <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200">
+                  <span className="flex items-center gap-1.5 font-medium">
+                    <TicketPercent className="h-3.5 w-3.5" />
+                    Cupom <strong className="font-mono">{effectiveAppliedCoupon.code}</strong> (
+                    {effectiveAppliedCoupon.discountType === 'percentual'
+                      ? `${effectiveAppliedCoupon.discountValue}%`
+                      : formatCurrency(effectiveAppliedCoupon.discountValue)}
+                    )
+                  </span>
                   <button
                     type="button"
-                    onClick={() => setDiscountType('valor')}
-                    className={`rounded px-2 py-1 text-xs font-medium ${
-                      discountType === 'valor'
-                        ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-slate-100'
-                        : 'text-slate-500'
-                    }`}
+                    onClick={() => setAppliedCoupon(null)}
+                    className="rounded p-0.5 text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-900"
+                    aria-label="Remover cupom"
                   >
-                    R$
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDiscountType('percentual')}
-                    className={`rounded px-2 py-1 text-xs font-medium ${
-                      discountType === 'percentual'
-                        ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-slate-100'
-                        : 'text-slate-500'
-                    }`}
-                  >
-                    %
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder={discountType === 'percentual' ? 'Ex: 10' : 'Ex: 5.00'}
-                  value={discountInput}
-                  onChange={(e) => setDiscountInput(e.target.value)}
-                  aria-label="Valor do desconto"
-                  className="w-28 rounded-md border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs tabular-nums text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                />
-              </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1 rounded-md bg-slate-100 p-0.5 dark:bg-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => setDiscountType('valor')}
+                        className={`rounded px-2 py-1 text-xs font-medium ${
+                          discountType === 'valor'
+                            ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-slate-100'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        R$
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDiscountType('percentual')}
+                        className={`rounded px-2 py-1 text-xs font-medium ${
+                          discountType === 'percentual'
+                            ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-slate-100'
+                            : 'text-slate-500'
+                        }`}
+                      >
+                        %
+                      </button>
+                    </div>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder={discountType === 'percentual' ? 'Ex: 10' : 'Ex: 5.00'}
+                      value={discountInput}
+                      onChange={(e) => setDiscountInput(e.target.value)}
+                      aria-label="Valor do desconto"
+                      className="w-28 rounded-md border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs tabular-nums text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    />
+                  </div>
+
+                  {coupons.length > 0 && (
+                    <div className="border-t border-slate-100 pt-2 dark:border-slate-800">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={couponInput}
+                          onChange={(e) => {
+                            setCouponInput(e.target.value.toUpperCase());
+                            setCouponError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleApplyCoupon();
+                            }
+                          }}
+                          placeholder="Código do cupom (ex: PROMO10)"
+                          className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs uppercase text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleApplyCoupon}
+                          className="rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+                        >
+                          Aplicar
+                        </button>
+                      </div>
+                      {couponError && (
+                        <p className="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                          {couponError}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           )}
 
@@ -897,7 +1024,9 @@ export const PosTerminal: React.FC<PosTerminalProps> = ({
                 className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 underline decoration-slate-300 underline-offset-2 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
               >
                 <Percent className="h-3 w-3" />
-                Desconto (F4)
+                {effectiveAppliedCoupon
+                  ? `Cupom (${effectiveAppliedCoupon.code})`
+                  : 'Desconto / Cupom (F4)'}
               </button>
               <span className="font-mono tabular-nums text-red-600 dark:text-red-400">
                 {discountTotal > 0 ? `-${formatCurrency(discountTotal)}` : formatCurrency(0)}

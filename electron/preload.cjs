@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('electronApp', {
   platform: process.platform,
   isDesktop: true,
+  getDiagnostics: () => ipcRenderer.invoke('app:diagnostics'),
+  openDataFolder: () => ipcRenderer.invoke('app:open-data-folder'),
 });
 
 contextBridge.exposeInMainWorld('electronUpdater', {

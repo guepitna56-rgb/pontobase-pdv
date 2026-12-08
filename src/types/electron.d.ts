@@ -14,6 +14,19 @@ export interface UpdateStatusPayload {
   message?: string;
 }
 
+export interface DesktopDiagnostics {
+  isDesktop: boolean;
+  isPackaged: boolean;
+  platform: string;
+  appVersion: string;
+  userDataPath: string;
+  dbStoragePath: string;
+  updateProvider: string;
+  updateOwner: string;
+  updateRepo: string;
+  updateUrl: string;
+}
+
 export interface ElectronUpdaterApi {
   checkForUpdates: () => Promise<void>;
   downloadUpdate: () => Promise<void>;
@@ -27,6 +40,8 @@ declare global {
     electronApp?: {
       platform: string;
       isDesktop: boolean;
+      getDiagnostics?: () => Promise<DesktopDiagnostics>;
+      openDataFolder?: () => Promise<{ ok: boolean; path: string; error?: string }>;
     };
     electronUpdater?: ElectronUpdaterApi;
   }

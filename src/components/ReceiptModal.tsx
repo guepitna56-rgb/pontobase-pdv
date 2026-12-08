@@ -102,7 +102,9 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ sale, settings, onCl
               </div>
               {sale.discountTotal > 0 && (
                 <div className="flex justify-between">
-                  <span>Desconto</span>
+                  <span>
+                    {sale.couponCode ? `Desconto (${sale.couponCode})` : 'Desconto'}
+                  </span>
                   <span>-{formatCurrency(sale.discountTotal)}</span>
                 </div>
               )}

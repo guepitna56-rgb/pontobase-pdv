@@ -1,18 +1,24 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
+  CheckCircle2,
+  Database,
   Download,
   Eye,
   EyeOff,
+  FolderOpen,
+  Github,
   KeyRound,
   MonitorCheck,
   Moon,
   RefreshCw,
   Sun,
   Upload,
+  XCircle,
 } from 'lucide-react';
-import type { UpdateStatusPayload } from '../types/electron';
+import { DatabaseHealthReport, inspectDatabaseHealth } from '../lib/db';
+import type { DesktopDiagnostics, UpdateStatusPayload } from '../types/electron';
 import { BackupPayload, StoreSettings, UserAccount } from '../types/pos';
 
 interface SettingsViewProps {
@@ -60,6 +66,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [showPasswords, setShowPasswords] = useState(false);
   const [accountSaving, setAccountSaving] = useState(false);
   const [accountMessage, setAccountMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [dbHealth, setDbHealth] = useState<DatabaseHealthReport | null>(null);
+  const [desktopDiag, setDesktopDiag] = useState<DesktopDiagnostics | null>(null);
+  const [checkingHealth, setCheckingHealth] = useState(false);
+  const [folderNotice, setFolderNotice] = useState<string | null>(null);
+
+  const runDiagnostics = useCallback(async () => {
+    setCheckingHealth(true);
+    try {
+      const [health, diag] = await Promise.all([
+        inspectDatabaseHealth(),
+        window.electronApp?.getDiagnostics ? window.electronApp.getDiagnostics() : Promise.resolve(null),
+      ]);
+      setDbHealth(health);
+      setDesktopDiag(diag);
+    } finally {
+      setCheckingHealth(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void runDiagnostics();
+  }, [runDiagnostics]);
 
   useEffect(() => {
     setDraft(settings);
@@ -583,6 +611,219 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </form>
       )}
+
+      {/* Installation Checklist & Database Access */}
+      <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100">
+              <Database className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Checklist de Instalação e Banco de Dados Local
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Verifique se o banco local, o acesso do usuário e a conexão de atualizações no GitHub estão corretos
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void runDiagnostics()}
+            disabled={checkingHealth}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${checkingHealth ? 'animate-spin' : ''}`} />
+            {checkingHealth ? 'Verificando...' : 'Reverificar Tudo'}
+          </button>
+        </div>
+
+        {/* Checklist Items */}
+        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+          <div className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950">
+            {dbHealth?.readWriteOk ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+            )}
+            <div className="min-w-0 flex-1 text-xs">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
+                1. Banco de Dados Local (IndexedDB)
+              </div>
+              <p className="mt-0.5 text-slate-600 dark:text-slate-400">
+                {dbHealth?.readWriteOk
+                  ? `${dbHealth.dbName} (v${dbHealth.dbVersion}) · Leitura e gravação OK`
+                  : dbHealth?.error || 'Verificando conexão...'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950">
+            {dbHealth?.localStorageAvailable ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            )}
+            <div className="min-w-0 flex-1 text-xs">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
+                2. Contingência Local (localStorage)
+              </div>
+              <p className="mt-0.5 text-slate-600 dark:text-slate-400">
+                {dbHealth?.localStorageAvailable
+                  ? 'Ativo e sincronizado para recuperação rápida'
+                  : 'Indisponível neste ambiente'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950">
+            {!currentUser?.mustChangePassword ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            )}
+            <div className="min-w-0 flex-1 text-xs">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
+                3. Senha e E-mail do Cliente
+              </div>
+              <p className="mt-0.5 text-slate-600 dark:text-slate-400">
+                {!currentUser?.mustChangePassword
+                  ? `Personalizado (${currentUser?.email ?? ''})`
+                  : 'Ainda usa o acesso inicial padrão (altere acima em Conta e Segurança)'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950">
+            {settings.storeName.trim() ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            )}
+            <div className="min-w-0 flex-1 text-xs">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
+                4. Dados do Estabelecimento
+              </div>
+              <p className="mt-0.5 text-slate-600 dark:text-slate-400">
+                {settings.storeName.trim()
+                  ? `Loja configurada: ${settings.storeName}`
+                  : 'Preencha o nome da loja para impressão nos cupons'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50/80 p-3 md:col-span-2 dark:border-slate-800 dark:bg-slate-950">
+            <Github className="mt-0.5 h-4 w-4 shrink-0 text-slate-700 dark:text-slate-300" />
+            <div className="min-w-0 flex-1 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  5. Conexão de Atualizações Automáticas (GitHub)
+                </span>
+                <span className="rounded bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  {desktopDiag
+                    ? `${desktopDiag.updateOwner}/${desktopDiag.updateRepo}`
+                    : 'guepitna56-rgb/pontobase-pdv'}
+                </span>
+              </div>
+              <p className="mt-0.5 text-slate-600 dark:text-slate-400">
+                {desktopDiag
+                  ? desktopDiag.isPackaged
+                    ? `Instalador desktop conectado ao GitHub (${desktopDiag.updateUrl}). Novas versões enviadas para a branch main notificam este PC automaticamente.`
+                    : `Modo desenvolvimento ativo. Na versão instalada (.exe), conecta automaticamente em ${desktopDiag.updateUrl}.`
+                  : 'Canal configurado para github.com/guepitna56-rgb/pontobase-pdv (ativo no aplicativo desktop instalado).'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Record Counts & How to Access */}
+        {dbHealth && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
+            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              Registros salvos localmente no banco
+            </div>
+            <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+              {[
+                { label: 'Produtos', value: dbHealth.counts.products },
+                { label: 'Vendas', value: dbHealth.counts.sales },
+                { label: 'Clientes', value: dbHealth.counts.customers },
+                { label: 'Mov. Fiado', value: dbHealth.counts.customerTransactions },
+                { label: 'Cupons', value: dbHealth.counts.coupons },
+                { label: 'Turnos Caixa', value: dbHealth.counts.shifts },
+                { label: 'Usuários', value: dbHealth.counts.users },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  className="rounded-md border border-slate-200 bg-white px-2.5 py-2 dark:border-slate-800 dark:bg-slate-900"
+                >
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {stat.label}
+                  </div>
+                  <div className="font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                    {stat.value}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-4 border-t border-slate-200 pt-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
+              <div className="font-semibold text-slate-800 dark:text-slate-200">
+                Como acessar ou copiar os dados deste computador:
+              </div>
+              <ul className="mt-1.5 list-disc space-y-1 pl-4">
+                <li>
+                  <strong>Pasta local no Windows:</strong>{' '}
+                  <span className="font-mono text-[11px] text-slate-800 dark:text-slate-200">
+                    {desktopDiag?.dbStoragePath ||
+                      '%APPDATA%\\PontoBase PDV\\IndexedDB'}
+                  </span>
+                </li>
+                <li>
+                  <strong>Leitura direta em texto (recomendado):</strong> clique em{' '}
+                  <em>Exportar dados completos (.json)</em> abaixo para abrir todas as tabelas (produtos, vendas, cupons, clientes, usuários) em qualquer editor ou levar para outro PC.
+                </li>
+              </ul>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {window.electronApp?.openDataFolder && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await window.electronApp?.openDataFolder?.();
+                      setFolderNotice(
+                        res?.ok
+                          ? `Pasta aberta: ${res.path}`
+                          : res?.error || 'Não foi possível abrir a pasta.'
+                      );
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    Abrir pasta do banco no Windows
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={onExportBackup}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Exportar dados completos (.json)
+                </button>
+              </div>
+
+              {folderNotice && (
+                <p className="mt-2 font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
+                  {folderNotice}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

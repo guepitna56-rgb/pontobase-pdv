@@ -13,6 +13,13 @@ function sendUpdateStatus(payload) {
 }
 
 function setupAutoUpdater() {
+  if (app.isPackaged) {
+    autoUpdater.setFeedURL({
+      provider: 'github',
+      owner: 'guepitna56-rgb',
+      repo: 'pontobase-pdv',
+    });
+  }
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
 
@@ -53,6 +60,28 @@ function setupAutoUpdater() {
   });
 
   ipcMain.handle('app:version', () => app.getVersion());
+
+  ipcMain.handle('app:diagnostics', () => {
+    const userDataPath = app.getPath('userData');
+    return {
+      isDesktop: true,
+      isPackaged: app.isPackaged,
+      platform: process.platform,
+      appVersion: app.getVersion(),
+      userDataPath,
+      dbStoragePath: path.join(userDataPath, 'IndexedDB'),
+      updateProvider: 'github',
+      updateOwner: 'guepitna56-rgb',
+      updateRepo: 'pontobase-pdv',
+      updateUrl: 'https://github.com/guepitna56-rgb/pontobase-pdv/releases',
+    };
+  });
+
+  ipcMain.handle('app:open-data-folder', async () => {
+    const userDataPath = app.getPath('userData');
+    const errorMsg = await shell.openPath(userDataPath);
+    return { ok: !errorMsg, path: userDataPath, error: errorMsg || undefined };
+  });
 
   ipcMain.handle('updater:check', async () => {
     if (!app.isPackaged) {

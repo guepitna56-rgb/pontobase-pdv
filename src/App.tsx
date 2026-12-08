@@ -13,6 +13,7 @@ import {
   Settings,
   ShoppingCart,
   Tags,
+  TicketPercent,
   Users,
   WifiOff,
 } from 'lucide-react';
@@ -22,6 +23,9 @@ import { ReceiptModal } from './components/ReceiptModal';
 
 const CashRegisterView = lazy(() =>
   import('./components/CashRegisterView').then((m) => ({ default: m.CashRegisterView }))
+);
+const CouponsView = lazy(() =>
+  import('./components/CouponsView').then((m) => ({ default: m.CouponsView }))
 );
 const CustomersView = lazy(() =>
   import('./components/CustomersView').then((m) => ({ default: m.CustomersView }))
@@ -53,6 +57,7 @@ import {
   hasDefaultAdminPending,
   loadPosState,
   restoreBackupPayload,
+  saveCoupons,
   saveCustomers,
   saveCustomerTransactions,
   saveProducts,
@@ -72,6 +77,7 @@ import {
   CashShift,
   CustomerAccount,
   CustomerTransaction,
+  DiscountCoupon,
   DiscountType,
   LabelQueueItem,
   PaymentEntry,
@@ -90,6 +96,7 @@ const NAV_ITEMS: { id: ActiveTab; label: string; icon: React.ReactNode }[] = [
   { id: 'produtos', label: 'Produtos', icon: <Package className="h-4 w-4" /> },
   { id: 'etiquetas', label: 'Etiquetas', icon: <Tags className="h-4 w-4" /> },
   { id: 'clientes', label: 'Clientes', icon: <Users className="h-4 w-4" /> },
+  { id: 'cupons', label: 'Cupons', icon: <TicketPercent className="h-4 w-4" /> },
   { id: 'caixa', label: 'Caixa', icon: <Calculator className="h-4 w-4" /> },
   { id: 'historico', label: 'Histórico', icon: <History className="h-4 w-4" /> },
   { id: 'configuracoes', label: 'Configurações', icon: <Settings className="h-4 w-4" /> },
@@ -109,6 +116,7 @@ export default function App() {
   const [shifts, setShifts] = useState<CashShift[]>([]);
   const [customers, setCustomers] = useState<CustomerAccount[]>([]);
   const [customerTransactions, setCustomerTransactions] = useState<CustomerTransaction[]>([]);
+  const [coupons, setCoupons] = useState<DiscountCoupon[]>([]);
   const [receiptSale, setReceiptSale] = useState<Sale | null>(null);
   const [labelQueue, setLabelQueue] = useState<LabelQueueItem[]>([]);
   const [labelNotice, setLabelNotice] = useState<string | null>(null);
@@ -151,6 +159,7 @@ export default function App() {
         setShifts(loaded.shifts);
         setCustomers(loaded.customers);
         setCustomerTransactions(loaded.customerTransactions);
+        setCoupons(loaded.coupons);
         setShowInitialHint(pendingDefault);
 
         if (activeSession) {
@@ -507,12 +516,32 @@ export default function App() {
     });
   };
 
+  const handleSaveCoupon = (coupon: DiscountCoupon) => {
+    setCoupons((prev) => {
+      const exists = prev.some((c) => c.id === coupon.id);
+      const next = exists
+        ? prev.map((c) => (c.id === coupon.id ? coupon : c))
+        : [coupon, ...prev];
+      void saveCoupons(next);
+      return next;
+    });
+  };
+
+  const handleDeleteCoupon = (id: string) => {
+    setCoupons((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      void saveCoupons(next);
+      return next;
+    });
+  };
+
   const handleCompleteSale = (saleData: {
     items: CartItem[];
     subtotal: number;
     discountType: DiscountType;
     discountValue: number;
     discountTotal: number;
+    couponCode?: string;
     total: number;
     payments: PaymentEntry[];
     amountTendered: number;
@@ -599,6 +628,19 @@ export default function App() {
     setSettings(nextSettings);
     void saveSettings(nextSettings);
 
+    if (saleData.couponCode) {
+      const usedCode = saleData.couponCode.toUpperCase();
+      setCoupons((prev) => {
+        const next = prev.map((c) =>
+          c.code.toUpperCase() === usedCode
+            ? { ...c, usedCount: c.usedCount + 1, updatedAt: now }
+            : c
+        );
+        void saveCoupons(next);
+        return next;
+      });
+    }
+
     return newSale;
   };
 
@@ -669,6 +711,19 @@ export default function App() {
       setCustomerTransactions(nextTxs);
       void saveCustomerTransactions(nextTxs);
     }
+
+    if (target.couponCode) {
+      const code = target.couponCode.toUpperCase();
+      setCoupons((prev) => {
+        const next = prev.map((c) =>
+          c.code.toUpperCase() === code
+            ? { ...c, usedCount: Math.max(0, c.usedCount - 1), updatedAt: now }
+            : c
+        );
+        void saveCoupons(next);
+        return next;
+      });
+    }
   };
 
   const handleExportBackup = async () => {
@@ -681,6 +736,7 @@ export default function App() {
         shifts,
         customers,
         customerTransactions,
+        coupons,
       },
       users
     );
@@ -701,6 +757,7 @@ export default function App() {
     setShifts(restored.shifts);
     setCustomers(restored.customers);
     setCustomerTransactions(restored.customerTransactions);
+    setCoupons(restored.coupons);
     if (session) {
       const refreshedUser = await getUserById(session.userId);
       setCurrentUser(refreshedUser);
@@ -1061,6 +1118,7 @@ export default function App() {
               <PosTerminal
                 products={products}
                 customers={customers}
+                coupons={coupons}
                 settings={settings}
                 activeShift={activeShift}
                 onOpenShiftRequest={() => setActiveTab('caixa')}
@@ -1107,6 +1165,14 @@ export default function App() {
                 onDeleteCustomer={handleDeleteCustomer}
                 onRegisterAccountPayment={handleRegisterAccountPayment}
                 onRegisterAccountAdjustment={handleRegisterAccountAdjustment}
+              />
+            )}
+
+            {activeTab === 'cupons' && (
+              <CouponsView
+                coupons={coupons}
+                onSaveCoupon={handleSaveCoupon}
+                onDeleteCoupon={handleDeleteCoupon}
               />
             )}
 

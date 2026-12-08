@@ -44,6 +44,7 @@ export interface Sale {
   discountType: DiscountType;
   discountValue: number;
   discountTotal: number;
+  couponCode?: string;
   total: number;
   payments: PaymentEntry[];
   amountTendered: number;
@@ -127,12 +128,28 @@ export interface StoreSettings {
   presetApplied: StorePreset;
 }
 
+export interface DiscountCoupon {
+  id: string;
+  code: string;
+  description: string;
+  discountType: DiscountType;
+  discountValue: number;
+  minOrderValue: number;
+  maxUses: number;
+  usedCount: number;
+  expiresAt?: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type ActiveTab =
   | 'dashboard'
   | 'pdv'
   | 'produtos'
   | 'etiquetas'
   | 'clientes'
+  | 'cupons'
   | 'caixa'
   | 'historico'
   | 'configuracoes';
@@ -182,5 +199,6 @@ export interface BackupPayload {
   shifts: CashShift[];
   customers?: CustomerAccount[];
   customerTransactions?: CustomerTransaction[];
+  coupons?: DiscountCoupon[];
   users?: UserAccount[];
 }
