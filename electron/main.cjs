@@ -4,6 +4,7 @@ const { autoUpdater } = require('electron-updater');
 
 const gotTheLock = app.requestSingleInstanceLock();
 let mainWindow = null;
+let manualUpdateCheck = false;
 
 function sendUpdateStatus(payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -24,7 +25,10 @@ function setupAutoUpdater() {
   });
 
   autoUpdater.on('update-not-available', (info) => {
-    sendUpdateStatus({ status: 'not-available', version: info?.version });
+    if (manualUpdateCheck) {
+      sendUpdateStatus({ status: 'not-available', version: info?.version });
+      manualUpdateCheck = false;
+    }
   });
 
   autoUpdater.on('download-progress', (progress) => {
@@ -39,10 +43,13 @@ function setupAutoUpdater() {
   });
 
   autoUpdater.on('error', (err) => {
-    sendUpdateStatus({
-      status: 'error',
-      message: err?.message || 'Erro ao verificar atualizações.',
-    });
+    if (manualUpdateCheck) {
+      sendUpdateStatus({
+        status: 'error',
+        message: err?.message || 'Erro ao verificar atualizações.',
+      });
+      manualUpdateCheck = false;
+    }
   });
 
   ipcMain.handle('app:version', () => app.getVersion());
@@ -56,9 +63,11 @@ function setupAutoUpdater() {
       });
       return;
     }
+    manualUpdateCheck = true;
     try {
       await autoUpdater.checkForUpdates();
     } catch (err) {
+      manualUpdateCheck = false;
       sendUpdateStatus({
         status: 'error',
         message: err?.message || 'Não foi possível verificar atualizações.',
@@ -68,7 +77,14 @@ function setupAutoUpdater() {
 
   ipcMain.handle('updater:download', async () => {
     if (!app.isPackaged) return;
-    await autoUpdater.downloadUpdate();
+    try {
+      await autoUpdater.downloadUpdate();
+    } catch (err) {
+      sendUpdateStatus({
+        status: 'error',
+        message: err?.message || 'Falha ao baixar atualização.',
+      });
+    }
   });
 
   ipcMain.handle('updater:install', () => {

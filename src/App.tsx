@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Calculator,
@@ -16,16 +16,31 @@ import {
   Users,
   WifiOff,
 } from 'lucide-react';
-import { CashRegisterView } from './components/CashRegisterView';
-import { CustomersView } from './components/CustomersView';
-import { DashboardView } from './components/DashboardView';
-import { LabelsView } from './components/LabelsView';
 import { LoginView } from './components/LoginView';
 import { PosTerminal } from './components/PosTerminal';
-import { ProductsView } from './components/ProductsView';
 import { ReceiptModal } from './components/ReceiptModal';
-import { SalesHistoryView } from './components/SalesHistoryView';
-import { SettingsView } from './components/SettingsView';
+
+const CashRegisterView = lazy(() =>
+  import('./components/CashRegisterView').then((m) => ({ default: m.CashRegisterView }))
+);
+const CustomersView = lazy(() =>
+  import('./components/CustomersView').then((m) => ({ default: m.CustomersView }))
+);
+const DashboardView = lazy(() =>
+  import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const LabelsView = lazy(() =>
+  import('./components/LabelsView').then((m) => ({ default: m.LabelsView }))
+);
+const ProductsView = lazy(() =>
+  import('./components/ProductsView').then((m) => ({ default: m.ProductsView }))
+);
+const SalesHistoryView = lazy(() =>
+  import('./components/SalesHistoryView').then((m) => ({ default: m.SalesHistoryView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
 import { DEFAULT_SETTINGS } from './data/presets';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import {
@@ -165,6 +180,11 @@ export default function App() {
     });
   }, []);
 
+  const activeOperatorName = useMemo(
+    () => currentUser?.name?.trim() || settings.operatorName,
+    [currentUser?.name, settings.operatorName]
+  );
+
   const activeShift = useMemo(
     () => shifts.find((s) => s.status === 'aberto') ?? null,
     [shifts]
@@ -256,8 +276,10 @@ export default function App() {
   };
 
   const handleSaveCustomer = (customer: CustomerAccount) => {
+    let isNew = false;
     setCustomers((prev) => {
       const exists = prev.some((c) => c.id === customer.id);
+      isNew = !exists;
       const next = exists
         ? prev.map((c) => (c.id === customer.id ? customer : c))
         : [customer, ...prev];
@@ -265,7 +287,6 @@ export default function App() {
       return next;
     });
 
-    const isNew = !customers.some((c) => c.id === customer.id);
     if (isNew && customer.balance > 0) {
       const initTx: CustomerTransaction = {
         id: createId('ctx'),
@@ -274,7 +295,7 @@ export default function App() {
         amount: customer.balance,
         description: 'Saldo inicial cadastrado',
         createdAt: new Date().toISOString(),
-        operatorName: settings.operatorName,
+        operatorName: activeOperatorName,
       };
       setCustomerTransactions((prev) => {
         const next = [initTx, ...prev];
@@ -351,7 +372,7 @@ export default function App() {
       paymentMethod,
       description: description || `Pagamento (${PAYMENT_METHOD_LABELS[paymentMethod]})`,
       createdAt: now,
-      operatorName: settings.operatorName,
+      operatorName: activeOperatorName,
     };
     setCustomerTransactions((prev) => {
       const next = [tx, ...prev];
@@ -391,7 +412,7 @@ export default function App() {
       amount,
       description,
       createdAt: now,
-      operatorName: settings.operatorName,
+      operatorName: activeOperatorName,
     };
     setCustomerTransactions((prev) => {
       const next = [tx, ...prev];
@@ -405,7 +426,7 @@ export default function App() {
     const newShift: CashShift = {
       id: createId('shift'),
       openedAt: new Date().toISOString(),
-      operatorName: settings.operatorName,
+      operatorName: activeOperatorName,
       openingBalance,
       movements: [],
       status: 'aberto',
@@ -431,7 +452,7 @@ export default function App() {
                   amount,
                   reason,
                   createdAt: new Date().toISOString(),
-                  operatorName: settings.operatorName,
+                  operatorName: activeOperatorName,
                 },
                 ...s.movements,
               ],
@@ -508,7 +529,7 @@ export default function App() {
       createdAt: now,
       ...saleData,
       shiftId: activeShift?.id ?? null,
-      operatorName: settings.operatorName,
+      operatorName: activeOperatorName,
       status: 'concluida',
     };
 
@@ -564,7 +585,7 @@ export default function App() {
         saleId: newSale.id,
         receiptNumber: newSale.receiptNumber,
         createdAt: now,
-        operatorName: settings.operatorName,
+        operatorName: activeOperatorName,
       };
       const nextTxs = [newTx, ...customerTransactions];
       setCustomerTransactions(nextTxs);
@@ -642,7 +663,7 @@ export default function App() {
         saleId: target.id,
         receiptNumber: target.receiptNumber,
         createdAt: now,
-        operatorName: settings.operatorName,
+        operatorName: activeOperatorName,
       };
       const nextTxs = [reverseTx, ...customerTransactions];
       setCustomerTransactions(nextTxs);
@@ -698,6 +719,9 @@ export default function App() {
     await clearCurrentSession();
     setSession(null);
     setCurrentUser(null);
+    setReceiptSale(null);
+    setLabelNotice(null);
+    setActiveTab('pdv');
     setShowInitialHint(await hasDefaultAdminPending());
   };
 
@@ -1016,104 +1040,112 @@ export default function App() {
             activeTab === 'pdv' ? 'lg:overflow-hidden' : ''
           }`}
         >
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              sales={sales}
-              products={products}
-              customers={customers}
-              isDark={settings.theme === 'dark'}
-              onNavigatePos={() => setActiveTab('pdv')}
-            />
-          )}
+          <Suspense
+            fallback={
+              <div className="flex h-40 items-center justify-center text-xs text-slate-500 dark:text-slate-400">
+                Carregando módulo...
+              </div>
+            }
+          >
+            {activeTab === 'dashboard' && (
+              <DashboardView
+                sales={sales}
+                products={products}
+                customers={customers}
+                isDark={settings.theme === 'dark'}
+                onNavigatePos={() => setActiveTab('pdv')}
+              />
+            )}
 
-          {activeTab === 'pdv' && (
-            <PosTerminal
-              products={products}
-              customers={customers}
-              settings={settings}
-              activeShift={activeShift}
-              onOpenShiftRequest={() => setActiveTab('caixa')}
-              onToggleSound={() =>
-                handleUpdateSettings({
-                  ...settings,
-                  soundEnabled: !settings.soundEnabled,
-                })
-              }
-              onQuickCreateCustomer={handleQuickCreateCustomer}
-              onCompleteSale={handleCompleteSale}
-              onShowReceipt={(sale) => setReceiptSale(sale)}
-              onNavigateProducts={() => setActiveTab('produtos')}
-            />
-          )}
+            {activeTab === 'pdv' && (
+              <PosTerminal
+                products={products}
+                customers={customers}
+                settings={settings}
+                activeShift={activeShift}
+                onOpenShiftRequest={() => setActiveTab('caixa')}
+                onToggleSound={() =>
+                  handleUpdateSettings({
+                    ...settings,
+                    soundEnabled: !settings.soundEnabled,
+                  })
+                }
+                onQuickCreateCustomer={handleQuickCreateCustomer}
+                onCompleteSale={handleCompleteSale}
+                onShowReceipt={(sale) => setReceiptSale(sale)}
+                onNavigateProducts={() => setActiveTab('produtos')}
+              />
+            )}
 
-          {activeTab === 'produtos' && (
-            <ProductsView
-              products={products}
-              onSaveProduct={handleSaveProduct}
-              onDeleteProduct={handleDeleteProduct}
-              onReplaceAllProducts={handleReplaceAllProducts}
-              onPrintLabel={handlePrintLabelFromProduct}
-            />
-          )}
+            {activeTab === 'produtos' && (
+              <ProductsView
+                products={products}
+                onSaveProduct={handleSaveProduct}
+                onDeleteProduct={handleDeleteProduct}
+                onReplaceAllProducts={handleReplaceAllProducts}
+                onPrintLabel={handlePrintLabelFromProduct}
+              />
+            )}
 
-          {activeTab === 'etiquetas' && (
-            <LabelsView
-              products={products}
-              settings={settings}
-              queue={labelQueue}
-              onChangeQueue={setLabelQueue}
-              initialNotice={labelNotice}
-              onClearInitialNotice={() => setLabelNotice(null)}
-              onSaveProduct={handleSaveProduct}
-            />
-          )}
+            {activeTab === 'etiquetas' && (
+              <LabelsView
+                products={products}
+                settings={settings}
+                queue={labelQueue}
+                onChangeQueue={setLabelQueue}
+                initialNotice={labelNotice}
+                onClearInitialNotice={() => setLabelNotice(null)}
+                onSaveProduct={handleSaveProduct}
+              />
+            )}
 
-          {activeTab === 'clientes' && (
-            <CustomersView
-              customers={customers}
-              transactions={customerTransactions}
-              onSaveCustomer={handleSaveCustomer}
-              onDeleteCustomer={handleDeleteCustomer}
-              onRegisterAccountPayment={handleRegisterAccountPayment}
-              onRegisterAccountAdjustment={handleRegisterAccountAdjustment}
-            />
-          )}
+            {activeTab === 'clientes' && (
+              <CustomersView
+                customers={customers}
+                transactions={customerTransactions}
+                onSaveCustomer={handleSaveCustomer}
+                onDeleteCustomer={handleDeleteCustomer}
+                onRegisterAccountPayment={handleRegisterAccountPayment}
+                onRegisterAccountAdjustment={handleRegisterAccountAdjustment}
+              />
+            )}
 
-          {activeTab === 'caixa' && (
-            <CashRegisterView
-              shifts={shifts}
-              activeShift={activeShift}
-              sales={sales}
-              operatorName={settings.operatorName}
-              onOpenShift={handleOpenShift}
-              onAddMovement={handleAddCashMovement}
-              onCloseShift={handleCloseShift}
-            />
-          )}
+            {activeTab === 'caixa' && (
+              <CashRegisterView
+                shifts={shifts}
+                activeShift={activeShift}
+                sales={sales}
+                operatorName={activeOperatorName}
+                onOpenShift={handleOpenShift}
+                onAddMovement={handleAddCashMovement}
+                onCloseShift={handleCloseShift}
+              />
+            )}
 
-          {activeTab === 'historico' && (
-            <SalesHistoryView
-              sales={sales}
-              onShowReceipt={(sale) => setReceiptSale(sale)}
-              onCancelSale={handleCancelSale}
-            />
-          )}
+            {activeTab === 'historico' && (
+              <SalesHistoryView
+                sales={sales}
+                onShowReceipt={(sale) => setReceiptSale(sale)}
+                onCancelSale={handleCancelSale}
+              />
+            )}
 
-          {activeTab === 'configuracoes' && (
-            <SettingsView
-              settings={settings}
-              currentUser={currentUser}
-              appVersion={appVersion}
-              updateStatus={updateStatus}
-              onCheckUpdates={() => void window.electronUpdater?.checkForUpdates()}
-              onDownloadUpdate={() => void window.electronUpdater?.downloadUpdate()}
-              onInstallUpdate={() => void window.electronUpdater?.quitAndInstall()}
-              onUpdateSettings={handleUpdateSettings}
-              onUpdateCredentials={handleUpdateCredentials}
-              onExportBackup={() => void handleExportBackup()}
-              onImportBackup={handleImportBackup}
-            />
-          )}
+            {activeTab === 'configuracoes' && (
+              <SettingsView
+                settings={settings}
+                currentUser={currentUser}
+                appVersion={appVersion}
+                updateStatus={updateStatus}
+                onCheckUpdates={() => void window.electronUpdater?.checkForUpdates()}
+                onDownloadUpdate={() => void window.electronUpdater?.downloadUpdate()}
+                onInstallUpdate={() => void window.electronUpdater?.quitAndInstall()}
+                onUpdateSettings={handleUpdateSettings}
+                onUpdateCredentials={handleUpdateCredentials}
+                onExportBackup={() => void handleExportBackup()}
+                onImportBackup={handleImportBackup}
+              />
+            )}
+          </Suspense>
         </main>
       </div>
 

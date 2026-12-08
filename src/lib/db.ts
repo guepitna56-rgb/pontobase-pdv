@@ -294,31 +294,43 @@ export interface LoadedPosState {
   customerTransactions: CustomerTransaction[];
 }
 
+let seedAdminPromise: Promise<UserAccount[]> | null = null;
+
 async function ensureDefaultAdminUser(): Promise<UserAccount[]> {
-  const existingUsers = await idbGetAll<UserAccount>(STORES.USERS, 'users');
-  if (existingUsers.length > 0) {
-    return existingUsers;
+  if (seedAdminPromise) return seedAdminPromise;
+
+  seedAdminPromise = (async () => {
+    const existingUsers = await idbGetAll<UserAccount>(STORES.USERS, 'users');
+    if (existingUsers.length > 0) {
+      return existingUsers;
+    }
+
+    const now = new Date().toISOString();
+    const salt = generateSalt();
+    const passwordHash = await hashPassword(INITIAL_ADMIN_PASSWORD, salt);
+
+    const adminUser: UserAccount = {
+      id: 'usr_admin_01',
+      name: INITIAL_ADMIN_NAME,
+      email: INITIAL_ADMIN_EMAIL,
+      passwordHash,
+      passwordSalt: salt,
+      role: 'admin',
+      active: true,
+      mustChangePassword: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await idbReplaceAll(STORES.USERS, [adminUser], 'users');
+    return [adminUser];
+  })();
+
+  try {
+    return await seedAdminPromise;
+  } finally {
+    seedAdminPromise = null;
   }
-
-  const now = new Date().toISOString();
-  const salt = generateSalt();
-  const passwordHash = await hashPassword(INITIAL_ADMIN_PASSWORD, salt);
-
-  const adminUser: UserAccount = {
-    id: 'usr_admin_01',
-    name: INITIAL_ADMIN_NAME,
-    email: INITIAL_ADMIN_EMAIL,
-    passwordHash,
-    passwordSalt: salt,
-    role: 'admin',
-    active: true,
-    mustChangePassword: true,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  await idbReplaceAll(STORES.USERS, [adminUser], 'users');
-  return [adminUser];
 }
 
 export async function loadPosState(): Promise<LoadedPosState> {
@@ -686,8 +698,17 @@ export async function restoreBackupPayload(payload: BackupPayload): Promise<Load
     throw new Error('Arquivo de backup inválido.');
   }
 
+  const mergedSettings: StoreSettings = {
+    ...DEFAULT_SETTINGS,
+    ...(payload.settings ?? {}),
+    nextReceiptNumber: Math.max(
+      1,
+      Number(payload.settings?.nextReceiptNumber ?? DEFAULT_SETTINGS.nextReceiptNumber) || 1
+    ),
+  };
+
   const nextState: LoadedPosState = {
-    settings: { ...DEFAULT_SETTINGS, ...(payload.settings ?? {}) },
+    settings: mergedSettings,
     products: payload.products ?? [],
     sales: Array.isArray(payload.sales) ? payload.sales : [],
     shifts: Array.isArray(payload.shifts) ? payload.shifts : [],
