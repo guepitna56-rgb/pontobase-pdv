@@ -27,6 +27,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
+  const [showInitialPopup, setShowInitialPopup] = useState(showInitialHint);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,6 +48,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setEmail(INITIAL_ADMIN_EMAIL);
     setPassword(INITIAL_ADMIN_PASSWORD);
     setError(null);
+    setShowInitialPopup(false);
   };
 
   return (
@@ -152,28 +154,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
         </form>
 
         {showInitialHint && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-4 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
-            <div className="flex items-start gap-2.5">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-              <div className="flex-1 space-y-1.5">
-                <p className="font-semibold">Acesso inicial padrão</p>
-                <p className="leading-relaxed text-amber-800 dark:text-amber-300">
-                  E-mail: <span className="font-mono font-semibold">{INITIAL_ADMIN_EMAIL}</span>
-                  <br />
-                  Senha: <span className="font-mono font-semibold">{INITIAL_ADMIN_PASSWORD}</span>
-                </p>
-                <p className="text-[11px] text-amber-700 dark:text-amber-400">
-                  Você pode alterar o e-mail e a senha depois em Configurações &rarr; Conta e Segurança.
-                </p>
-                <button
-                  type="button"
-                  onClick={handleFillInitial}
-                  className="mt-1 inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-slate-900 dark:text-amber-200 dark:hover:bg-amber-950"
-                >
-                  Preencher acesso inicial
-                </button>
-              </div>
-            </div>
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => setShowInitialPopup(true)}
+              className="text-xs font-medium text-amber-700 underline decoration-amber-300 underline-offset-2 hover:text-amber-900 dark:text-amber-400 dark:hover:text-amber-300"
+            >
+              Ver credenciais de primeiro acesso
+            </button>
           </div>
         )}
 
@@ -182,6 +170,66 @@ export const LoginView: React.FC<LoginViewProps> = ({
           <span>Banco de dados local · Operação offline no equipamento</span>
         </div>
       </div>
+
+      {showInitialHint && showInitialPopup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="initial-credentials-title"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-400">
+                <Info className="h-5 w-5" />
+              </div>
+              <div>
+                <h2
+                  id="initial-credentials-title"
+                  className="text-base font-semibold text-slate-900 dark:text-slate-100"
+                >
+                  Acesso inicial do sistema
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                  Use os dados abaixo para entrar pela primeira vez. Este aviso deixa de aparecer assim que você alterar o e-mail ou a senha em Configurações.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-950">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400">E-mail inicial:</span>
+                <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                  {INITIAL_ADMIN_EMAIL}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400">Senha inicial:</span>
+                <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                  {INITIAL_ADMIN_PASSWORD}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowInitialPopup(false)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                Fechar
+              </button>
+              <button
+                type="button"
+                onClick={handleFillInitial}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200"
+              >
+                Preencher e entrar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

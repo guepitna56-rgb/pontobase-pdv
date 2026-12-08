@@ -419,10 +419,10 @@ export async function loadPosState(): Promise<LoadedPosState> {
     return migratedState;
   }
 
-  // Fresh database initialization
+  // Fresh database initialization (clean database with no sample products)
   const initialState: LoadedPosState = {
-    settings: { ...DEFAULT_SETTINGS },
-    products: getPresetProducts('neutro'),
+    settings: { ...DEFAULT_SETTINGS, presetApplied: 'vazio' },
+    products: [],
     sales: [],
     shifts: [],
     customers: [],
