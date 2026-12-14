@@ -29,10 +29,13 @@ function setupAutoUpdater() {
   autoUpdater.autoInstallOnAppQuit = true;
 
   autoUpdater.on('checking-for-update', () => {
-    sendUpdateStatus({ status: 'checking' });
+    if (manualUpdateCheck) {
+      sendUpdateStatus({ status: 'checking' });
+    }
   });
 
   autoUpdater.on('update-available', (info) => {
+    manualUpdateCheck = false;
     sendUpdateStatus({ status: 'available', version: info.version });
   });
 
@@ -51,6 +54,7 @@ function setupAutoUpdater() {
   });
 
   autoUpdater.on('update-downloaded', (info) => {
+    manualUpdateCheck = false;
     sendUpdateStatus({ status: 'downloaded', version: info.version });
   });
 
