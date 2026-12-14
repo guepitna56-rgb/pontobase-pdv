@@ -1,6 +1,11 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const path = require('node:path');
 const { autoUpdater } = require('electron-updater');
+const {
+  testLocalCertificate,
+  emitLocalNfse,
+  cancelLocalNfse,
+} = require('./nfseLocal.cjs');
 
 const gotTheLock = app.requestSingleInstanceLock();
 let mainWindow = null;
@@ -81,6 +86,73 @@ function setupAutoUpdater() {
     const userDataPath = app.getPath('userData');
     const errorMsg = await shell.openPath(userDataPath);
     return { ok: !errorMsg, path: userDataPath, error: errorMsg || undefined };
+  });
+
+  ipcMain.handle('nfse:select-pfx', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Selecionar Certificado Digital A1 (.pfx)',
+      filters: [{ name: 'Certificado A1', extensions: ['pfx', 'p12'] }],
+      properties: ['openFile'],
+    });
+    if (result.canceled || !result.filePaths.length) {
+      return { canceled: true, path: '' };
+    }
+    return { canceled: false, path: result.filePaths[0] };
+  });
+
+  ipcMain.handle('nfse:test-local', async (_event, params) => {
+    try {
+      return await testLocalCertificate(params);
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : 'Erro ao ler certificado .pfx.',
+      };
+    }
+  });
+
+  ipcMain.handle('nfse:emit-local', async (_event, params) => {
+    return emitLocalNfse(params);
+  });
+
+  ipcMain.handle('nfse:cancel-local', async (_event, params) => {
+    return cancelLocalNfse(params);
+  });
+
+  ipcMain.handle('nfse:request', async (_event, params) => {
+    try {
+      const baseUrl = String(params?.apiUrl || '').trim().replace(/\/+$/, '');
+      if (!baseUrl.startsWith('http://') && !baseUrl.startsWith('https://')) {
+        return { ok: false, status: 0, data: null, error: 'URL do emissor NFS-e inválida.' };
+      }
+      const reqPath = String(params?.path || '/v1/notas');
+      const headers = { 'Content-Type': 'application/json' };
+      if (params?.authToken) {
+        headers.Authorization = `Bearer ${String(params.authToken).trim()}`;
+      }
+      const response = await fetch(`${baseUrl}${reqPath}`, {
+        method: params?.method === 'POST' ? 'POST' : 'GET',
+        headers,
+        body: params?.method === 'POST' && params?.body !== undefined
+          ? JSON.stringify(params.body)
+          : undefined,
+      });
+      const text = await response.text();
+      let data = null;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch {
+        data = text;
+      }
+      return { ok: response.ok, status: response.status, data };
+    } catch (err) {
+      return {
+        ok: false,
+        status: 0,
+        data: null,
+        error: err instanceof Error ? err.message : 'Falha de rede ao conectar no emissor NFS-e.',
+      };
+    }
   });
 
   ipcMain.handle('updater:check', async () => {

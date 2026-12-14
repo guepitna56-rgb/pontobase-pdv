@@ -68,6 +68,7 @@ import {
   updateUserCredentials,
 } from './lib/db';
 import { generateValidEan13 } from './lib/barcode';
+import { cancelNfseForSale, emitNfseForSale } from './lib/nfse';
 import { createId, formatReceiptNumber, PAYMENT_METHOD_LABELS } from './lib/format';
 import {
   ActiveTab,
@@ -837,6 +838,45 @@ export default function App() {
     }
   };
 
+  const handleEmitNfse = async (saleId: string) => {
+    const target = sales.find((s) => s.id === saleId);
+    if (!target) return;
+    if (!settings.nfse?.enabled) {
+      throw new Error('Habilite a emissão de NFS-e em Configurações primeiro.');
+    }
+    const nfseRecord = await emitNfseForSale(target, settings.nfse, settings.documentId);
+    setSales((prev) => {
+      const next = prev.map((s) => (s.id === saleId ? { ...s, nfse: nfseRecord } : s));
+      void saveSales(next);
+      return next;
+    });
+    if (nfseRecord.status === 'issued') {
+      const nextSettings: StoreSettings = {
+        ...settings,
+        nfse: {
+          ...settings.nfse,
+          nextDpsNumber: (settings.nfse.nextDpsNumber || 1) + 1,
+        },
+      };
+      setSettings(nextSettings);
+      void saveSettings(nextSettings);
+    }
+  };
+
+  const handleCancelNfse = async (saleId: string) => {
+    const target = sales.find((s) => s.id === saleId);
+    if (!target) return;
+    if (!settings.nfse?.enabled) {
+      throw new Error('Habilite a emissão de NFS-e em Configurações primeiro.');
+    }
+    const canceledRecord = await cancelNfseForSale(target, settings.nfse, settings.documentId);
+    setSales((prev) => {
+      const next = prev.map((s) => (s.id === saleId ? { ...s, nfse: canceledRecord } : s));
+      void saveSales(next);
+      return next;
+    });
+  };
+
   const handleExportBackup = async () => {
     const users = await getUsers();
     const payload = buildBackupPayload(
@@ -1306,9 +1346,12 @@ export default function App() {
               <SalesHistoryView
                 sales={sales}
                 returns={returns}
+                nfseEnabled={Boolean(settings.nfse?.enabled)}
                 onShowReceipt={(sale) => setReceiptSale(sale)}
                 onCancelSale={handleCancelSale}
                 onCreateReturn={handleCreateReturn}
+                onEmitNfse={handleEmitNfse}
+                onCancelNfse={handleCancelNfse}
               />
             )}
 

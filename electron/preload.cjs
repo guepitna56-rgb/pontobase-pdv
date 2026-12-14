@@ -18,3 +18,11 @@ contextBridge.exposeInMainWorld('electronUpdater', {
     return () => ipcRenderer.removeListener('updater:status', listener);
   },
 });
+
+contextBridge.exposeInMainWorld('electronNfse', {
+  request: (params) => ipcRenderer.invoke('nfse:request', params),
+  selectPfx: () => ipcRenderer.invoke('nfse:select-pfx'),
+  testLocal: (params) => ipcRenderer.invoke('nfse:test-local', params),
+  emitLocal: (params) => ipcRenderer.invoke('nfse:emit-local', params),
+  cancelLocal: (params) => ipcRenderer.invoke('nfse:cancel-local', params),
+});

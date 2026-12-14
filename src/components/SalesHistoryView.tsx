@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Printer, Receipt, RotateCcw, Search } from 'lucide-react';
+import { Download, ExternalLink, FileText, Printer, Receipt, RotateCcw, Search } from 'lucide-react';
 import {
   escapeCsvCell,
   formatCurrency,
@@ -13,6 +13,7 @@ import { ReturnModal } from './ReturnModal';
 interface SalesHistoryViewProps {
   sales: Sale[];
   returns: SaleReturn[];
+  nfseEnabled?: boolean;
   onShowReceipt: (sale: Sale) => void;
   onCancelSale: (saleId: string) => void;
   onCreateReturn: (payload: {
@@ -22,19 +23,26 @@ interface SalesHistoryViewProps {
     refundMethod: ReturnRefundMethod;
     reason: string;
   }) => void;
+  onEmitNfse?: (saleId: string) => Promise<void>;
+  onCancelNfse?: (saleId: string) => Promise<void>;
 }
 
 export const SalesHistoryView: React.FC<SalesHistoryViewProps> = ({
   sales,
   returns,
+  nfseEnabled = false,
   onShowReceipt,
   onCancelSale,
   onCreateReturn,
+  onEmitNfse,
+  onCancelNfse,
 }) => {
   const [period, setPeriod] = useState<'hoje' | '7dias' | 'todas'>('todas');
   const [search, setSearch] = useState('');
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [returnTargetSale, setReturnTargetSale] = useState<Sale | null>(null);
+  const [nfseBusyId, setNfseBusyId] = useState<string | null>(null);
+  const [nfseNotice, setNfseNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const returnedBySaleId = useMemo(() => {
     const map = new Map<string, number>();
@@ -255,6 +263,31 @@ export const SalesHistoryView: React.FC<SalesHistoryViewProps> = ({
                             · Devolvido {formatCurrency(returnedBySaleId.get(sale.id) ?? 0)}
                           </span>
                         )}
+                        {sale.nfse && (
+                          <div className="mt-0.5 text-[11px]">
+                            {sale.nfse.status === 'issued' && (
+                              <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                                NFS-e Nº {sale.nfse.nfseNumber || 'Emitida'}
+                              </span>
+                            )}
+                            {(sale.nfse.status === 'pending' || sale.nfse.status === 'unknown') && (
+                              <span className="font-medium text-amber-600 dark:text-amber-400">
+                                NFS-e pendente
+                              </span>
+                            )}
+                            {sale.nfse.status === 'rejected' && (
+                              <span
+                                className="font-medium text-red-600 dark:text-red-400"
+                                title={sale.nfse.errors?.join(' | ')}
+                              >
+                                NFS-e rejeitada
+                              </span>
+                            )}
+                            {sale.nfse.status === 'canceled' && (
+                              <span className="font-medium text-slate-500">NFS-e cancelada</span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                         {formatCurrency(sale.total)}
@@ -269,6 +302,83 @@ export const SalesHistoryView: React.FC<SalesHistoryViewProps> = ({
                             <Printer className="h-3.5 w-3.5" />
                             Cupom
                           </button>
+                          {nfseEnabled && !isCanceled && onEmitNfse && (
+                            <>
+                              {sale.nfse?.status === 'issued' ? (
+                                <>
+                                  {sale.nfse.pdfUrl && (
+                                    <a
+                                      href={sale.nfse.pdfUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                    >
+                                      <ExternalLink className="h-3.5 w-3.5" />
+                                      PDF NFS-e
+                                    </a>
+                                  )}
+                                  {onCancelNfse && (
+                                    <button
+                                      type="button"
+                                      disabled={nfseBusyId === sale.id}
+                                      onClick={async () => {
+                                        setNfseBusyId(sale.id);
+                                        setNfseNotice(null);
+                                        try {
+                                          await onCancelNfse(sale.id);
+                                          setNfseNotice({
+                                            ok: true,
+                                            text: `NFS-e do cupom ${formatReceiptNumber(sale.receiptNumber)} cancelada.`,
+                                          });
+                                        } catch (err) {
+                                          setNfseNotice({
+                                            ok: false,
+                                            text: err instanceof Error ? err.message : 'Erro ao cancelar NFS-e.',
+                                          });
+                                        } finally {
+                                          setNfseBusyId(null);
+                                        }
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300"
+                                    >
+                                      Cancelar NFS-e
+                                    </button>
+                                  )}
+                                </>
+                              ) : sale.nfse?.status !== 'canceled' ? (
+                                <button
+                                  type="button"
+                                  disabled={nfseBusyId === sale.id}
+                                  onClick={async () => {
+                                    setNfseBusyId(sale.id);
+                                    setNfseNotice(null);
+                                    try {
+                                      await onEmitNfse(sale.id);
+                                      setNfseNotice({
+                                        ok: true,
+                                        text: `NFS-e processada para o cupom ${formatReceiptNumber(sale.receiptNumber)}.`,
+                                      });
+                                    } catch (err) {
+                                      setNfseNotice({
+                                        ok: false,
+                                        text: err instanceof Error ? err.message : 'Erro ao emitir NFS-e.',
+                                      });
+                                    } finally {
+                                      setNfseBusyId(null);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                                >
+                                  <FileText className="h-3.5 w-3.5" />
+                                  {nfseBusyId === sale.id
+                                    ? 'Emitindo...'
+                                    : sale.nfse?.status === 'rejected'
+                                      ? 'Reenviar NFS-e'
+                                      : 'Emitir NFS-e'}
+                                </button>
+                              ) : null}
+                            </>
+                          )}
                           {!isCanceled && (
                             <button
                               type="button"
@@ -312,6 +422,18 @@ export const SalesHistoryView: React.FC<SalesHistoryViewProps> = ({
           </div>
         )}
       </div>
+
+      {nfseNotice && (
+        <div
+          className={`rounded-lg border px-4 py-2.5 text-xs font-medium ${
+            nfseNotice.ok
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200'
+              : 'border-red-200 bg-red-50 text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300'
+          }`}
+        >
+          {nfseNotice.text}
+        </div>
+      )}
 
       <ReturnModal
         sale={returnTargetSale}

@@ -64,6 +64,7 @@ export interface Sale {
   operatorName: string;
   status: 'concluida' | 'cancelada';
   canceledAt?: string;
+  nfse?: NfseRecord;
 }
 
 export interface CustomerAccount {
@@ -149,6 +150,35 @@ export interface SaleReturn {
   reason: string;
 }
 
+export interface NfseRecord {
+  id: string;
+  status: 'pending' | 'unknown' | 'issued' | 'rejected' | 'canceled';
+  nfseNumber?: string;
+  accessKey?: string;
+  pdfUrl?: string;
+  xmlUrl?: string;
+  lookupUrl?: string;
+  errors?: string[];
+  updatedAt: string;
+}
+
+export interface NfseSettings {
+  enabled: boolean;
+  environment: 'homologation' | 'production';
+  pfxPath: string;
+  pfxPassword: string;
+  providerCnpj: string;
+  cityCode: string;
+  taxRegime: 'mei' | 'simples';
+  simplesRate: number;
+  dpsSerie: string;
+  nextDpsNumber: number;
+  defaultServiceCode: string;
+  defaultNbsCode: string;
+  apiUrl?: string;
+  authToken?: string;
+}
+
 export interface StoreSettings {
   storeName: string;
   documentId: string;
@@ -162,6 +192,7 @@ export interface StoreSettings {
   nextReceiptNumber: number;
   presetApplied: StorePreset;
   businessNiche?: BusinessNiche;
+  nfse?: NfseSettings;
 }
 
 export interface DiscountCoupon {

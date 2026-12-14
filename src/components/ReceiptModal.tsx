@@ -132,6 +132,16 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ sale, settings, onCl
             <div className="pt-2 text-center text-[10px] text-slate-700">
               {settings.receiptFooter || 'Obrigado pela preferência!'}
             </div>
+            {sale.nfse?.status === 'issued' && (
+              <div className="mt-2 border-t border-dashed border-slate-400 pt-2 text-center text-[10px]">
+                <div className="font-bold">NFS-e Nº {sale.nfse.nfseNumber}</div>
+                {sale.nfse.accessKey && (
+                  <div className="break-all text-[9px] text-slate-600">
+                    Chave: {sale.nfse.accessKey}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
