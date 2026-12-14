@@ -980,14 +980,10 @@ export default function App() {
   }
 
   return (
-    <div
-      className={`flex flex-col bg-slate-50 text-slate-900 md:flex-row dark:bg-slate-950 dark:text-slate-100 ${
-        activeTab === 'pdv' ? 'min-h-screen lg:h-screen lg:overflow-hidden' : 'min-h-screen'
-      }`}
-    >
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 md:h-screen md:flex-row md:overflow-hidden dark:bg-slate-950 dark:text-slate-100">
       {/* Desktop Retractable Sidebar */}
       <aside
-        className={`hidden shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 ease-out md:flex dark:border-slate-800 dark:bg-slate-900 ${
+        className={`hidden shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-200 ease-out md:flex md:h-full dark:border-slate-800 dark:bg-slate-900 ${
           sidebarCollapsed ? 'w-[68px]' : 'w-[220px]'
         }`}
       >
@@ -1025,7 +1021,7 @@ export default function App() {
         </div>
 
         <nav
-          className={`flex-1 space-y-1 ${sidebarCollapsed ? 'p-2' : 'p-3'}`}
+          className={`min-h-0 flex-1 space-y-1 overflow-y-auto ${sidebarCollapsed ? 'p-2' : 'p-3'}`}
           aria-label="Navegação principal"
         >
           {NAV_ITEMS.map((item) => {
@@ -1246,7 +1242,7 @@ export default function App() {
 
         {/* Viewport Workspace */}
         <main
-          className={`min-h-0 flex-1 p-4 md:p-6 ${
+          className={`min-h-0 flex-1 p-4 md:overflow-y-auto md:p-6 ${
             activeTab === 'pdv' ? 'lg:overflow-hidden' : ''
           }`}
         >
