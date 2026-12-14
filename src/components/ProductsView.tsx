@@ -17,10 +17,11 @@ import {
 import { getPresetProducts } from '../data/presets';
 import { generateValidEan13 } from '../lib/barcode';
 import { createId, escapeCsvCell, formatCurrency } from '../lib/format';
-import { Product, ProductUnit, StorePreset } from '../types/pos';
+import { BusinessNiche, Product, ProductItemType, ProductUnit, StorePreset } from '../types/pos';
 
 interface ProductsViewProps {
   products: Product[];
+  businessNiche?: BusinessNiche;
   onSaveProduct: (product: Product) => void;
   onDeleteProduct: (id: string) => void;
   onReplaceAllProducts: (products: Product[], preset: StorePreset) => void;
@@ -40,6 +41,11 @@ const emptyForm = (): Omit<Product, 'id' | 'updatedAt'> => ({
   stock: 0,
   minStock: 5,
   active: true,
+  itemType: 'produto',
+  size: '',
+  color: '',
+  brand: '',
+  expiresAt: '',
 });
 
 function getStockStatus(product: Product): 'esgotado' | 'abaixo' | 'normal' {
@@ -50,6 +56,7 @@ function getStockStatus(product: Product): 'esgotado' | 'abaixo' | 'normal' {
 
 export const ProductsView: React.FC<ProductsViewProps> = ({
   products,
+  businessNiche = 'geral',
   onSaveProduct,
   onDeleteProduct,
   onReplaceAllProducts,
@@ -159,19 +166,29 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     const price = Math.max(0, parseFloat(priceStr.replace(',', '.')) || 0);
     const cost = Math.max(0, parseFloat(costStr.replace(',', '.')) || 0);
 
+    const sizeTrim = (form.size ?? '').trim();
+    const colorTrim = (form.color ?? '').trim();
+    const autoVariant =
+      form.variant.trim() || [sizeTrim, colorTrim].filter(Boolean).join(' · ');
+
     const savedProduct: Product = {
       id: editingId ?? createId('prd'),
       sku: form.sku.trim(),
       name: form.name.trim(),
       category: form.category.trim() || 'Geral',
-      variant: form.variant.trim(),
+      variant: autoVariant,
       unit: form.unit,
       price: Number(price.toFixed(2)),
       cost: Number(cost.toFixed(2)),
-      stock: Number(form.stock) || 0,
-      minStock: Math.max(0, Number(form.minStock) || 0),
+      stock: form.itemType === 'servico' ? 0 : Number(form.stock) || 0,
+      minStock: form.itemType === 'servico' ? 0 : Math.max(0, Number(form.minStock) || 0),
       active: form.active,
       updatedAt: new Date().toISOString(),
+      itemType: form.itemType ?? 'produto',
+      size: sizeTrim || undefined,
+      color: colorTrim || undefined,
+      brand: (form.brand ?? '').trim() || undefined,
+      expiresAt: (form.expiresAt ?? '').trim() || undefined,
     };
 
     onSaveProduct(savedProduct);
@@ -794,6 +811,79 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
               </div>
+
+              {businessNiche === 'roupas' && (
+                <>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      Tamanho
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: P, M, G, GG, 40"
+                      value={form.size ?? ''}
+                      onChange={(e) => setForm({ ...form, size: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      Cor
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Preto, Off-White"
+                      value={form.color ?? ''}
+                      onChange={(e) => setForm({ ...form, color: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                      Marca / Coleção (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Básico Verão"
+                      value={form.brand ?? ''}
+                      onChange={(e) => setForm({ ...form, brand: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    />
+                  </div>
+                </>
+              )}
+
+              {businessNiche === 'conveniencia' && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                    Data de validade (opcional)
+                  </label>
+                  <input
+                    type="date"
+                    value={form.expiresAt ?? ''}
+                    onChange={(e) => setForm({ ...form, expiresAt: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  />
+                </div>
+              )}
+
+              {businessNiche === 'servicos' && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                    Tipo do item
+                  </label>
+                  <select
+                    value={form.itemType ?? 'produto'}
+                    onChange={(e) =>
+                      setForm({ ...form, itemType: e.target.value as ProductItemType })
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  >
+                    <option value="produto">Produto físico (controla estoque)</option>
+                    <option value="servico">Serviço (sem estoque)</option>
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">

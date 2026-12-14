@@ -7,22 +7,42 @@ import {
   formatReceiptNumber,
   PAYMENT_METHOD_LABELS,
 } from '../lib/format';
-import { Sale } from '../types/pos';
+import { ReturnItemEntry, ReturnRefundMethod, Sale, SaleReturn } from '../types/pos';
+import { ReturnModal } from './ReturnModal';
 
 interface SalesHistoryViewProps {
   sales: Sale[];
+  returns: SaleReturn[];
   onShowReceipt: (sale: Sale) => void;
   onCancelSale: (saleId: string) => void;
+  onCreateReturn: (payload: {
+    saleId: string;
+    items: ReturnItemEntry[];
+    totalRefund: number;
+    refundMethod: ReturnRefundMethod;
+    reason: string;
+  }) => void;
 }
 
 export const SalesHistoryView: React.FC<SalesHistoryViewProps> = ({
   sales,
+  returns,
   onShowReceipt,
   onCancelSale,
+  onCreateReturn,
 }) => {
   const [period, setPeriod] = useState<'hoje' | '7dias' | 'todas'>('todas');
   const [search, setSearch] = useState('');
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [returnTargetSale, setReturnTargetSale] = useState<Sale | null>(null);
+
+  const returnedBySaleId = useMemo(() => {
+    const map = new Map<string, number>();
+    returns.forEach((ret) => {
+      map.set(ret.saleId, Number(((map.get(ret.saleId) ?? 0) + ret.totalRefund).toFixed(2)));
+    });
+    return map;
+  }, [returns]);
 
   const filteredSales = useMemo(() => {
     const now = new Date();
@@ -230,6 +250,11 @@ export const SalesHistoryView: React.FC<SalesHistoryViewProps> = ({
                             · Cancelada
                           </span>
                         )}
+                        {!isCanceled && (returnedBySaleId.get(sale.id) ?? 0) > 0 && (
+                          <span className="ml-2 font-medium text-amber-600 dark:text-amber-400">
+                            · Devolvido {formatCurrency(returnedBySaleId.get(sale.id) ?? 0)}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-2.5 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                         {formatCurrency(sale.total)}
@@ -244,6 +269,17 @@ export const SalesHistoryView: React.FC<SalesHistoryViewProps> = ({
                             <Printer className="h-3.5 w-3.5" />
                             Cupom
                           </button>
+                          {!isCanceled && (
+                            <button
+                              type="button"
+                              onClick={() => setReturnTargetSale(sale)}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                              title="Devolver ou trocar itens desta venda"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              Devolver
+                            </button>
+                          )}
                           {!isCanceled &&
                             (confirmCancelId === sale.id ? (
                               <button
@@ -276,6 +312,16 @@ export const SalesHistoryView: React.FC<SalesHistoryViewProps> = ({
           </div>
         )}
       </div>
+
+      <ReturnModal
+        sale={returnTargetSale}
+        existingReturns={returns}
+        onClose={() => setReturnTargetSale(null)}
+        onConfirm={(payload) => {
+          onCreateReturn(payload);
+          setReturnTargetSale(null);
+        }}
+      />
     </div>
   );
 };

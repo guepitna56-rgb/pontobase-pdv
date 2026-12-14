@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { DatabaseHealthReport, inspectDatabaseHealth } from '../lib/db';
 import type { DesktopDiagnostics, UpdateStatusPayload } from '../types/electron';
-import { BackupPayload, StoreSettings, UserAccount } from '../types/pos';
+import { BackupPayload, BusinessNiche, StoreSettings, UserAccount } from '../types/pos';
 
 interface SettingsViewProps {
   settings: StoreSettings;
@@ -183,6 +183,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </h2>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                Segmento / Nicho da Loja
+              </label>
+              <select
+                value={draft.businessNiche ?? 'geral'}
+                onChange={(e) =>
+                  setDraft({ ...draft, businessNiche: e.target.value as BusinessNiche })
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              >
+                <option value="geral">Varejo Geral (padrão)</option>
+                <option value="roupas">Loja de Roupas, Calçados e Acessórios (grade Tamanho × Cor)</option>
+                <option value="conveniencia">Conveniência, Mercado e Bebidas (controle de validade)</option>
+                <option value="servicos">Serviços, Pet Shop e Barbearia (itens sem estoque)</option>
+              </select>
+            </div>
+
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
                 Nome da Loja

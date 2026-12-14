@@ -12,6 +12,7 @@ export const DEFAULT_SETTINGS: StoreSettings = {
   theme: 'light',
   nextReceiptNumber: 1,
   presetApplied: 'neutro',
+  businessNiche: 'geral',
 };
 
 const nowIso = () => new Date().toISOString();

@@ -61,6 +61,7 @@ import {
   saveCustomers,
   saveCustomerTransactions,
   saveProducts,
+  saveReturns,
   saveSales,
   saveSettings,
   saveShifts,
@@ -83,7 +84,10 @@ import {
   PaymentEntry,
   PaymentMethod,
   Product,
+  ReturnItemEntry,
+  ReturnRefundMethod,
   Sale,
+  SaleReturn,
   StorePreset,
   StoreSettings,
   UserAccount,
@@ -113,6 +117,7 @@ export default function App() {
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
   const [products, setProducts] = useState<Product[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
+  const [returns, setReturns] = useState<SaleReturn[]>([]);
   const [shifts, setShifts] = useState<CashShift[]>([]);
   const [customers, setCustomers] = useState<CustomerAccount[]>([]);
   const [customerTransactions, setCustomerTransactions] = useState<CustomerTransaction[]>([]);
@@ -156,6 +161,7 @@ export default function App() {
         setSettings(loaded.settings);
         setProducts(loaded.products);
         setSales(loaded.sales);
+        setReturns(loaded.returns);
         setShifts(loaded.shifts);
         setCustomers(loaded.customers);
         setCustomerTransactions(loaded.customerTransactions);
@@ -576,6 +582,7 @@ export default function App() {
     });
 
     const nextProducts = products.map((p) => {
+      if (p.itemType === 'servico') return p;
       const soldQty = qtyByProductId.get(p.id);
       if (!soldQty) return p;
       return {
@@ -667,6 +674,7 @@ export default function App() {
     });
 
     const nextProducts = products.map((p) => {
+      if (p.itemType === 'servico') return p;
       const qty = restoreQty.get(p.id);
       if (!qty) return p;
       return {
@@ -726,6 +734,109 @@ export default function App() {
     }
   };
 
+  const handleCreateReturn = (payload: {
+    saleId: string;
+    items: ReturnItemEntry[];
+    totalRefund: number;
+    refundMethod: ReturnRefundMethod;
+    reason: string;
+  }) => {
+    const targetSale = sales.find((s) => s.id === payload.saleId);
+    if (!targetSale || payload.items.length === 0) return;
+
+    const now = new Date().toISOString();
+    const nextReturnNumber =
+      returns.reduce((max, r) => Math.max(max, r.returnNumber), 0) + 1;
+
+    const newReturn: SaleReturn = {
+      id: createId('ret'),
+      returnNumber: nextReturnNumber,
+      saleId: targetSale.id,
+      receiptNumber: targetSale.receiptNumber,
+      createdAt: now,
+      operatorName: activeOperatorName,
+      customerId: targetSale.customerId,
+      customerName: targetSale.customerName,
+      items: payload.items,
+      totalRefund: payload.totalRefund,
+      refundMethod: payload.refundMethod,
+      reason: payload.reason,
+    };
+
+    const nextReturns = [newReturn, ...returns];
+    setReturns(nextReturns);
+    void saveReturns(nextReturns);
+
+    // Restock physical items marked for restock
+    const restockQty = new Map<string, number>();
+    payload.items.forEach((item) => {
+      if (item.restock) {
+        restockQty.set(
+          item.productId,
+          (restockQty.get(item.productId) ?? 0) + item.quantity
+        );
+      }
+    });
+
+    if (restockQty.size > 0) {
+      const nextProducts = products.map((p) => {
+        if (p.itemType === 'servico') return p;
+        const qty = restockQty.get(p.id);
+        if (!qty) return p;
+        return {
+          ...p,
+          stock: Number((p.stock + qty).toFixed(3)),
+          updatedAt: now,
+        };
+      });
+      setProducts(nextProducts);
+      void saveProducts(nextProducts);
+    }
+
+    // Register sangria in open cash shift when refunded in cash
+    if (payload.refundMethod === 'dinheiro' && activeShift && payload.totalRefund > 0) {
+      handleAddCashMovement(
+        'sangria',
+        payload.totalRefund,
+        `Devolução Cupom ${formatReceiptNumber(targetSale.receiptNumber)} (${payload.reason})`
+      );
+    }
+
+    // Credit customer store account when refunded as store credit
+    if (
+      payload.refundMethod === 'credito_loja' &&
+      targetSale.customerId &&
+      payload.totalRefund > 0
+    ) {
+      const nextCustomers = customers.map((c) =>
+        c.id === targetSale.customerId
+          ? {
+              ...c,
+              balance: Number(Math.max(0, c.balance - payload.totalRefund).toFixed(2)),
+              updatedAt: now,
+            }
+          : c
+      );
+      setCustomers(nextCustomers);
+      void saveCustomers(nextCustomers);
+
+      const creditTx: CustomerTransaction = {
+        id: createId('ctx'),
+        customerId: targetSale.customerId,
+        type: 'pagamento',
+        amount: payload.totalRefund,
+        description: `Crédito por devolução (${formatReceiptNumber(targetSale.receiptNumber)})`,
+        saleId: targetSale.id,
+        receiptNumber: targetSale.receiptNumber,
+        createdAt: now,
+        operatorName: activeOperatorName,
+      };
+      const nextTxs = [creditTx, ...customerTransactions];
+      setCustomerTransactions(nextTxs);
+      void saveCustomerTransactions(nextTxs);
+    }
+  };
+
   const handleExportBackup = async () => {
     const users = await getUsers();
     const payload = buildBackupPayload(
@@ -733,6 +844,7 @@ export default function App() {
         settings,
         products,
         sales,
+        returns,
         shifts,
         customers,
         customerTransactions,
@@ -754,6 +866,7 @@ export default function App() {
     setSettings(restored.settings);
     setProducts(restored.products);
     setSales(restored.sales);
+    setReturns(restored.returns);
     setShifts(restored.shifts);
     setCustomers(restored.customers);
     setCustomerTransactions(restored.customerTransactions);
@@ -1138,6 +1251,7 @@ export default function App() {
             {activeTab === 'produtos' && (
               <ProductsView
                 products={products}
+                businessNiche={settings.businessNiche}
                 onSaveProduct={handleSaveProduct}
                 onDeleteProduct={handleDeleteProduct}
                 onReplaceAllProducts={handleReplaceAllProducts}
@@ -1191,8 +1305,10 @@ export default function App() {
             {activeTab === 'historico' && (
               <SalesHistoryView
                 sales={sales}
+                returns={returns}
                 onShowReceipt={(sale) => setReceiptSale(sale)}
                 onCancelSale={handleCancelSale}
+                onCreateReturn={handleCreateReturn}
               />
             )}
 

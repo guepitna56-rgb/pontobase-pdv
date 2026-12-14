@@ -1,4 +1,6 @@
 export type ProductUnit = 'UN' | 'PC' | 'KG' | 'L' | 'CX' | 'PAR';
+export type BusinessNiche = 'geral' | 'roupas' | 'conveniencia' | 'servicos';
+export type ProductItemType = 'produto' | 'servico';
 
 export interface Product {
   id: string;
@@ -13,6 +15,11 @@ export interface Product {
   minStock: number;
   active: boolean;
   updatedAt: string;
+  itemType?: ProductItemType;
+  size?: string;
+  color?: string;
+  brand?: string;
+  expiresAt?: string;
 }
 
 export interface CartItem {
@@ -114,6 +121,34 @@ export interface CashShift {
 
 export type StorePreset = 'neutro' | 'roupas' | 'conveniencia' | 'vazio';
 
+export type ReturnRefundMethod = 'dinheiro' | 'pix' | 'cartao' | 'credito_loja';
+
+export interface ReturnItemEntry {
+  productId: string;
+  sku: string;
+  name: string;
+  variant: string;
+  quantity: number;
+  unitPrice: number;
+  totalRefund: number;
+  restock: boolean;
+}
+
+export interface SaleReturn {
+  id: string;
+  returnNumber: number;
+  saleId: string;
+  receiptNumber: number;
+  createdAt: string;
+  operatorName: string;
+  customerId?: string;
+  customerName: string;
+  items: ReturnItemEntry[];
+  totalRefund: number;
+  refundMethod: ReturnRefundMethod;
+  reason: string;
+}
+
 export interface StoreSettings {
   storeName: string;
   documentId: string;
@@ -126,6 +161,7 @@ export interface StoreSettings {
   theme: 'light' | 'dark';
   nextReceiptNumber: number;
   presetApplied: StorePreset;
+  businessNiche?: BusinessNiche;
 }
 
 export interface DiscountCoupon {
@@ -200,5 +236,6 @@ export interface BackupPayload {
   customers?: CustomerAccount[];
   customerTransactions?: CustomerTransaction[];
   coupons?: DiscountCoupon[];
+  returns?: SaleReturn[];
   users?: UserAccount[];
 }

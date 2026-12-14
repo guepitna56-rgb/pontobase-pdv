@@ -8,6 +8,7 @@ import {
   DiscountCoupon,
   Product,
   Sale,
+  SaleReturn,
   StoreSettings,
   UserAccount,
 } from '../types/pos';
@@ -23,7 +24,7 @@ import {
 } from './auth';
 
 const DB_NAME = 'pontobase_pdv_db';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const LS_PREFIX = 'pontobase_pdv_';
 const SESSION_STORAGE_KEY = 'pontobase_pdv_session_temp';
 
@@ -32,6 +33,7 @@ export const STORES = {
   SETTINGS: 'settings',
   PRODUCTS: 'products',
   SALES: 'sales',
+  RETURNS: 'returns',
   SHIFTS: 'shifts',
   CUSTOMERS: 'customers',
   CUSTOMER_TRANSACTIONS: 'customer_transactions',
@@ -46,6 +48,7 @@ const LEGACY_KEYS = {
   SETTINGS: 'settings',
   PRODUCTS: 'products',
   SALES: 'sales',
+  RETURNS: 'returns',
   SHIFTS: 'shifts',
   CUSTOMERS: 'customers',
   CUSTOMER_TRANSACTIONS: 'customer_transactions',
@@ -96,6 +99,12 @@ function openDatabase(): Promise<IDBDatabase> {
         salesStore.createIndex('shiftId', 'shiftId', { unique: false });
         salesStore.createIndex('status', 'status', { unique: false });
         salesStore.createIndex('customerId', 'customerId', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains(STORES.RETURNS)) {
+        const returnsStore = db.createObjectStore(STORES.RETURNS, { keyPath: 'id' });
+        returnsStore.createIndex('saleId', 'saleId', { unique: false });
+        returnsStore.createIndex('createdAt', 'createdAt', { unique: false });
       }
 
       if (!db.objectStoreNames.contains(STORES.SHIFTS)) {
@@ -298,6 +307,7 @@ export interface LoadedPosState {
   settings: StoreSettings;
   products: Product[];
   sales: Sale[];
+  returns: SaleReturn[];
   shifts: CashShift[];
   customers: CustomerAccount[];
   customerTransactions: CustomerTransaction[];
@@ -353,23 +363,26 @@ export async function loadPosState(): Promise<LoadedPosState> {
   );
 
   if (settingsRecord) {
-    const [products, sales, shifts, customers, customerTransactions, coupons] = await Promise.all([
-      idbGetAll<Product>(STORES.PRODUCTS, LEGACY_KEYS.PRODUCTS),
-      idbGetAll<Sale>(STORES.SALES, LEGACY_KEYS.SALES),
-      idbGetAll<CashShift>(STORES.SHIFTS, LEGACY_KEYS.SHIFTS),
-      idbGetAll<CustomerAccount>(STORES.CUSTOMERS, LEGACY_KEYS.CUSTOMERS),
-      idbGetAll<CustomerTransaction>(
-        STORES.CUSTOMER_TRANSACTIONS,
-        LEGACY_KEYS.CUSTOMER_TRANSACTIONS
-      ),
-      idbGetAll<DiscountCoupon>(STORES.COUPONS, LEGACY_KEYS.COUPONS),
-    ]);
+    const [products, sales, returns, shifts, customers, customerTransactions, coupons] =
+      await Promise.all([
+        idbGetAll<Product>(STORES.PRODUCTS, LEGACY_KEYS.PRODUCTS),
+        idbGetAll<Sale>(STORES.SALES, LEGACY_KEYS.SALES),
+        idbGetAll<SaleReturn>(STORES.RETURNS, LEGACY_KEYS.RETURNS),
+        idbGetAll<CashShift>(STORES.SHIFTS, LEGACY_KEYS.SHIFTS),
+        idbGetAll<CustomerAccount>(STORES.CUSTOMERS, LEGACY_KEYS.CUSTOMERS),
+        idbGetAll<CustomerTransaction>(
+          STORES.CUSTOMER_TRANSACTIONS,
+          LEGACY_KEYS.CUSTOMER_TRANSACTIONS
+        ),
+        idbGetAll<DiscountCoupon>(STORES.COUPONS, LEGACY_KEYS.COUPONS),
+      ]);
 
     const { id: _id, ...cleanSettings } = settingsRecord;
     return {
       settings: { ...DEFAULT_SETTINGS, ...cleanSettings },
       products,
       sales,
+      returns,
       shifts,
       customers,
       customerTransactions,
@@ -400,6 +413,7 @@ export async function loadPosState(): Promise<LoadedPosState> {
       settings: { ...DEFAULT_SETTINGS, ...(legacySettings ?? {}) },
       products: legacyProducts ?? [],
       sales: legacySales ?? [],
+      returns: [],
       shifts: legacyShifts ?? [],
       customers: legacyCustomers ?? [],
       customerTransactions: legacyCustomerTx ?? [],
@@ -424,6 +438,7 @@ export async function loadPosState(): Promise<LoadedPosState> {
     settings: { ...DEFAULT_SETTINGS, presetApplied: 'vazio' },
     products: [],
     sales: [],
+    returns: [],
     shifts: [],
     customers: [],
     customerTransactions: [],
@@ -454,6 +469,10 @@ export async function saveProducts(products: Product[]): Promise<void> {
 
 export async function saveSales(sales: Sale[]): Promise<void> {
   await idbReplaceAll(STORES.SALES, sales, LEGACY_KEYS.SALES);
+}
+
+export async function saveReturns(returns: SaleReturn[]): Promise<void> {
+  await idbReplaceAll(STORES.RETURNS, returns, LEGACY_KEYS.RETURNS);
 }
 
 export async function saveShifts(shifts: CashShift[]): Promise<void> {
@@ -701,11 +720,12 @@ export async function updateUserCredentials(params: {
 
 export function buildBackupPayload(state: LoadedPosState, users?: UserAccount[]): BackupPayload {
   return {
-    version: 4,
+    version: 5,
     exportedAt: new Date().toISOString(),
     settings: state.settings,
     products: state.products,
     sales: state.sales,
+    returns: state.returns,
     shifts: state.shifts,
     customers: state.customers,
     customerTransactions: state.customerTransactions,
@@ -732,6 +752,7 @@ export async function restoreBackupPayload(payload: BackupPayload): Promise<Load
     settings: mergedSettings,
     products: payload.products ?? [],
     sales: Array.isArray(payload.sales) ? payload.sales : [],
+    returns: Array.isArray(payload.returns) ? payload.returns : [],
     shifts: Array.isArray(payload.shifts) ? payload.shifts : [],
     customers: Array.isArray(payload.customers) ? payload.customers : [],
     customerTransactions: Array.isArray(payload.customerTransactions)
@@ -744,6 +765,7 @@ export async function restoreBackupPayload(payload: BackupPayload): Promise<Load
     saveSettings(nextState.settings),
     saveProducts(nextState.products),
     saveSales(nextState.sales),
+    saveReturns(nextState.returns),
     saveShifts(nextState.shifts),
     saveCustomers(nextState.customers),
     saveCustomerTransactions(nextState.customerTransactions),
