@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "electron:start": "vite build && electron .",
     "electron:build": "vite build && electron-builder --win",
-    "electron:publish": "vite build && electron-builder --win --publish always",
+    "electron:publish": "vite build && node scripts/publish-github.mjs",
     "clean": "rm -rf dist release server.js",
     "lint": "tsc --noEmit"
   },
