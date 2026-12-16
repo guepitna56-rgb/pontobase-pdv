@@ -59,6 +59,7 @@ export interface Sale {
   customerId?: string;
   customerName: string;
   customerDoc: string;
+  accountDueDate?: string;
   notes: string;
   shiftId: string | null;
   operatorName: string;
@@ -91,6 +92,7 @@ export interface CustomerTransaction {
   description: string;
   saleId?: string;
   receiptNumber?: number;
+  dueDate?: string;
   createdAt: string;
   operatorName: string;
 }

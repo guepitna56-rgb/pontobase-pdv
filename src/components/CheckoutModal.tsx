@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Banknote,
   BookOpen,
+  Calendar,
   Check,
   CreditCard,
   Plus,
   QrCode,
+  Search,
   Trash2,
   UserPlus,
   Wallet,
@@ -18,6 +20,7 @@ interface CheckoutModalProps {
   isOpen: boolean;
   total: number;
   customers: CustomerAccount[];
+  initialAccountMode?: boolean;
   initialCustomerName?: string;
   initialCustomerDoc?: string;
   onQuickCreateCustomer?: (name: string, phone: string) => CustomerAccount;
@@ -29,8 +32,18 @@ interface CheckoutModalProps {
     customerId?: string;
     customerName: string;
     customerDoc: string;
+    accountDueDate?: string;
     notes: string;
   }) => void;
+}
+
+function addDaysToIsoDate(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 const METHODS: { id: PaymentMethod; label: string; icon: React.ReactNode }[] = [
@@ -46,6 +59,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   isOpen,
   total,
   customers,
+  initialAccountMode = false,
   initialCustomerName = '',
   initialCustomerDoc = '',
   onQuickCreateCustomer,
@@ -57,8 +71,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [entryAmountStr, setEntryAmountStr] = useState<string>('');
   const [cashTenderedStr, setCashTenderedStr] = useState<string>('');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
+  const [customerSearch, setCustomerSearch] = useState<string>('');
   const [customerName, setCustomerName] = useState(initialCustomerName);
   const [customerDoc, setCustomerDoc] = useState(initialCustomerDoc);
+  const [accountDueDate, setAccountDueDate] = useState<string>('');
+  const [accountUpfrontStr, setAccountUpfrontStr] = useState<string>('');
+  const [accountUpfrontMethod, setAccountUpfrontMethod] = useState<Exclude<PaymentMethod, 'conta'>>('pix');
   const [notes, setNotes] = useState('');
 
   // Inline quick customer creator
@@ -74,21 +92,36 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     [customers]
   );
 
+  const filteredActiveCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return activeCustomers;
+    return activeCustomers.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.phone.toLowerCase().includes(q) ||
+        c.documentId.toLowerCase().includes(q)
+    );
+  }, [activeCustomers, customerSearch]);
+
   useEffect(() => {
     if (isOpen) {
-      setSelectedMethod('dinheiro');
+      setSelectedMethod(initialAccountMode ? 'conta' : 'dinheiro');
       setSplitPayments([]);
       setEntryAmountStr(total.toFixed(2));
       setCashTenderedStr(total.toFixed(2));
       setSelectedCustomerId('');
+      setCustomerSearch('');
       setCustomerName(initialCustomerName);
       setCustomerDoc(initialCustomerDoc);
+      setAccountDueDate(addDaysToIsoDate(30));
+      setAccountUpfrontStr('');
+      setAccountUpfrontMethod('pix');
       setNotes('');
       setShowQuickClient(false);
       setQuickClientName('');
       setQuickClientPhone('');
     }
-  }, [isOpen, total, initialCustomerName, initialCustomerDoc]);
+  }, [isOpen, total, initialAccountMode, initialCustomerName, initialCustomerDoc]);
 
   if (!isOpen) return null;
 
@@ -104,9 +137,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     ? selectedMethod === 'conta'
     : splitPayments.some((p) => p.method === 'conta');
 
+  const rawUpfront =
+    isSingleMode && selectedMethod === 'conta'
+      ? Math.min(
+          total,
+          Math.max(0, parseFloat(accountUpfrontStr.replace(',', '.')) || 0)
+        )
+      : 0;
+  const accountUpfrontAmount = Number(rawUpfront.toFixed(2));
+
   const contaAmount = isSingleMode
     ? selectedMethod === 'conta'
-      ? total
+      ? Number(Math.max(0, total - accountUpfrontAmount).toFixed(2))
       : 0
     : splitPayments
         .filter((p) => p.method === 'conta')
@@ -181,9 +223,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     if (!canConfirm) return;
 
     if (isSingleMode) {
-      const payments: PaymentEntry[] = [
-        { method: selectedMethod, amount: Number(total.toFixed(2)) },
-      ];
+      const payments: PaymentEntry[] =
+        selectedMethod === 'conta' && accountUpfrontAmount > 0
+          ? [
+              ...(accountUpfrontAmount > 0
+                ? [{ method: accountUpfrontMethod, amount: accountUpfrontAmount }]
+                : []),
+              ...(contaAmount > 0 ? [{ method: 'conta' as const, amount: contaAmount }] : []),
+            ]
+          : [{ method: selectedMethod, amount: Number(total.toFixed(2)) }];
       onConfirm({
         payments,
         amountTendered: selectedMethod === 'dinheiro' ? cashTendered : total,
@@ -191,6 +239,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         customerId: selectedCustomer?.id,
         customerName: (selectedCustomer?.name ?? customerName).trim(),
         customerDoc: (selectedCustomer?.documentId ?? customerDoc).trim(),
+        accountDueDate: usesConta && accountDueDate ? accountDueDate : undefined,
         notes: notes.trim(),
       });
     } else {
@@ -201,6 +250,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         customerId: selectedCustomer?.id,
         customerName: (selectedCustomer?.name ?? customerName).trim(),
         customerDoc: (selectedCustomer?.documentId ?? customerDoc).trim(),
+        accountDueDate: usesConta && accountDueDate ? accountDueDate : undefined,
         notes: notes.trim(),
       });
     }
@@ -370,6 +420,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               </div>
             )}
 
+            {activeCustomers.length >= 5 && (
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={customerSearch}
+                  onChange={(e) => setCustomerSearch(e.target.value)}
+                  placeholder="Filtrar cliente por nome, telefone ou CPF..."
+                  className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+              </div>
+            )}
+
             <select
               id="customer-account-select"
               value={selectedCustomerId}
@@ -381,13 +444,97 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   ? 'Nenhum cliente cadastrado ainda'
                   : '— Selecione um cliente —'}
               </option>
-              {activeCustomers.map((c) => (
+              {filteredActiveCustomers.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} · Saldo: {formatCurrency(c.balance)}
                   {c.creditLimit > 0 ? ` / Limite: ${formatCurrency(c.creditLimit)}` : ''}
                 </option>
               ))}
             </select>
+
+            {usesConta && (
+              <div className="space-y-3 rounded-lg border border-amber-200 bg-white p-3 dark:border-amber-900/60 dark:bg-slate-900">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="account-due-date"
+                      className="mb-1 flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300"
+                    >
+                      <Calendar className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                      Data prevista para pagamento
+                    </label>
+                    <input
+                      id="account-due-date"
+                      type="date"
+                      value={accountDueDate}
+                      onChange={(e) => setAccountDueDate(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    />
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {[
+                        { label: '7 dias', days: 7 },
+                        { label: '15 dias', days: 15 },
+                        { label: '30 dias', days: 30 },
+                      ].map((opt) => (
+                        <button
+                          key={opt.days}
+                          type="button"
+                          onClick={() => setAccountDueDate(addDaysToIsoDate(opt.days))}
+                          className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                        >
+                          +{opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {isSingleMode && (
+                    <div>
+                      <label
+                        htmlFor="account-upfront"
+                        className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      >
+                        Entrada paga agora (opcional)
+                      </label>
+                      <div className="flex gap-1.5">
+                        <input
+                          id="account-upfront"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max={total}
+                          placeholder="0,00"
+                          value={accountUpfrontStr}
+                          onChange={(e) => setAccountUpfrontStr(e.target.value)}
+                          className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                        />
+                        <select
+                          value={accountUpfrontMethod}
+                          onChange={(e) =>
+                            setAccountUpfrontMethod(
+                              e.target.value as Exclude<PaymentMethod, 'conta'>
+                            )
+                          }
+                          aria-label="Forma da entrada"
+                          className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                        >
+                          <option value="pix">PIX</option>
+                          <option value="dinheiro">Dinheiro</option>
+                          <option value="debito">Débito</option>
+                          <option value="credito">Crédito</option>
+                        </select>
+                      </div>
+                      <div className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        Ficará a pagar na conta:{' '}
+                        <strong className="font-mono text-amber-700 dark:text-amber-300">
+                          {formatCurrency(contaAmount)}
+                        </strong>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {selectedCustomer && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">

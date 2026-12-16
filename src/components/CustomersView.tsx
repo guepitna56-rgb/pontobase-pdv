@@ -743,6 +743,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                             </div>
                             <div className="text-[11px] text-slate-400">
                               {formatDateTime(tx.createdAt)} · {tx.operatorName}
+                              {tx.dueDate && (
+                                <span className="ml-2 font-medium text-amber-600 dark:text-amber-400">
+                                  · Previsão de pagamento: {tx.dueDate.split('-').reverse().join('/')}
+                                </span>
+                              )}
                             </div>
                           </div>
                           <span

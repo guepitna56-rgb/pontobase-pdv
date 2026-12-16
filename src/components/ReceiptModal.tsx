@@ -127,6 +127,12 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ sale, settings, onCl
                   <span>{formatCurrency(sale.changeGiven)}</span>
                 </div>
               )}
+              {sale.accountDueDate && (
+                <div className="flex justify-between pt-1 text-[10px] font-semibold">
+                  <span>Previsão de pagamento</span>
+                  <span>{sale.accountDueDate.split('-').reverse().join('/')}</span>
+                </div>
+              )}
             </div>
 
             <div className="pt-2 text-center text-[10px] text-slate-700">

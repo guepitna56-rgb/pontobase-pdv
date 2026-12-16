@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Barcode,
+  BookOpen,
   CheckCircle2,
   LayoutGrid,
   List,
@@ -54,6 +55,7 @@ interface PosTerminalProps {
     customerId?: string;
     customerName: string;
     customerDoc: string;
+    accountDueDate?: string;
     notes: string;
   }) => Sale;
   onShowReceipt: (sale: Sale) => void;
@@ -83,6 +85,7 @@ export const PosTerminal: React.FC<PosTerminalProps> = ({
   const [couponError, setCouponError] = useState<string | null>(null);
   const [showDiscountBox, setShowDiscountBox] = useState(false);
   const [showCheckout, setShowCheckout] = useState(false);
+  const [checkoutAccountMode, setCheckoutAccountMode] = useState(false);
   const [showQuickItemModal, setShowQuickItemModal] = useState(false);
   const [quickItemName, setQuickItemName] = useState('');
   const [quickItemPrice, setQuickItemPrice] = useState('');
@@ -356,7 +359,10 @@ export const PosTerminal: React.FC<PosTerminalProps> = ({
         if (cart.length > 0) clearCart();
       } else if (e.key === 'F9') {
         e.preventDefault();
-        if (cart.length > 0) setShowCheckout(true);
+        if (cart.length > 0) {
+          setCheckoutAccountMode(false);
+          setShowCheckout(true);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -435,6 +441,7 @@ export const PosTerminal: React.FC<PosTerminalProps> = ({
     customerId?: string;
     customerName: string;
     customerDoc: string;
+    accountDueDate?: string;
     notes: string;
   }) => {
     const sale = onCompleteSale({
@@ -1040,14 +1047,31 @@ export const PosTerminal: React.FC<PosTerminalProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={cart.length === 0}
-            onClick={() => setShowCheckout(true)}
-            className="mt-4 w-full rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            Finalizar Venda (F9)
-          </button>
+          <div className="mt-4 space-y-2">
+            <button
+              type="button"
+              disabled={cart.length === 0}
+              onClick={() => {
+                setCheckoutAccountMode(false);
+                setShowCheckout(true);
+              }}
+              className="w-full rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Finalizar Venda (F9)
+            </button>
+            <button
+              type="button"
+              disabled={cart.length === 0}
+              onClick={() => {
+                setCheckoutAccountMode(true);
+                setShowCheckout(true);
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-800/80 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-950/70"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              Adicionar na Conta do Cliente (A Pagar)
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -1128,6 +1152,7 @@ export const PosTerminal: React.FC<PosTerminalProps> = ({
         isOpen={showCheckout}
         total={total}
         customers={customers}
+        initialAccountMode={checkoutAccountMode}
         onQuickCreateCustomer={onQuickCreateCustomer}
         onClose={() => setShowCheckout(false)}
         onConfirm={handleConfirmCheckout}

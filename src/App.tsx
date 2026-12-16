@@ -556,6 +556,7 @@ export default function App() {
     customerId?: string;
     customerName: string;
     customerDoc: string;
+    accountDueDate?: string;
     notes: string;
   }): Sale => {
     const now = new Date().toISOString();
@@ -621,6 +622,7 @@ export default function App() {
         description: `Compra no PDV (${saleData.items.reduce((s, i) => s + i.quantity, 0)} item(ns))`,
         saleId: newSale.id,
         receiptNumber: newSale.receiptNumber,
+        dueDate: saleData.accountDueDate,
         createdAt: now,
         operatorName: activeOperatorName,
       };
